@@ -503,7 +503,8 @@
         '<label>Adicionar '+esc(label)+
         '<select name="person_id" required><option value="">Selecione…</option>'+choices+
         '</select></label><button class="button secondary" type="submit"'+
-        (choices?'':' disabled')+'>＋ Incluir</button></form>':"";
+        (choices?'':' disabled')+'>＋ Incluir</button>'+
+        '<div class="attendance-form-error" role="alert" hidden></div></form>':"";
       return '<section class="attendance-team-section"><header><h3>'+esc(label)+'</h3>'+
         '<span class="pill blue">'+rows.length+'</span></header>'+
         (rows.length?'<div class="attendance-team-entries">'+rows.map(entry=>{
