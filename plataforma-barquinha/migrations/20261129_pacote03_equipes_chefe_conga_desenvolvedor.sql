@@ -272,3 +272,52 @@ grant execute on function public.barquinha_attendance_developer_exclude_visit(uu
 -- ATENÇÃO: nenhuma conta é promovida automaticamente a desenvolvedor.
 -- Um administrador do banco deverá atribuir explicitamente o papel
 -- na tabela barquinha_attendance_access a um usuário ativo e identificado.
+
+
+-- Autorização temporariamente dispensada para todas as modalidades e horários.
+-- A recepção continua obrigada a INICIAR os atendimentos e respeitar o
+-- ENCERRAMENTO do expediente; nenhum perfil ou permissão de segurança é removido.
+-- Preserva a triagem da primeira visita, a prioridade e as fichas independentes.
+create or replace function private.barquinha_attendance_assign_ticket()
+returns trigger language plpgsql security invoker set search_path=''
+as $$
+declare birth_date date;
+begin
+ if new.modalidade not in ('presencial','distancia','trabalhador') then
+   raise exception 'Modalidade inválida';
+ end if;
+ if not exists(select 1 from public.barquinha_attendance_shifts sh
+    where sh.service_date=new.service_date and sh.finished_at is null) then
+   raise exception 'Inicie os atendimentos antes de registrar chegadas';
+ end if;
+ if exists(select 1 from public.barquinha_attendance_closures c
+    where c.service_date=new.service_date) then
+   raise exception 'Atendimentos desta data foram encerrados';
+ end if;
+ select p.nascimento into birth_date
+   from public.barquinha_attendance_patients p where p.id=new.patient_id;
+ if birth_date is not null
+    and age(new.service_date,birth_date)>=interval '60 years'
+    and new.prioridade='Normal' then
+   new.prioridade='Idoso';
+ end if;
+ if new.guide_id is null then
+   if exists(select 1 from public.barquinha_attendance_visits v
+     where v.patient_id=new.patient_id and v.excluded_at is null) then
+     raise exception 'Triagem somente na primeira chegada do paciente';
+   end if;
+   new.ficha_tipo=null;
+   new.ficha_numero=null;
+   new.guia_nome_registro=null;
+   return new;
+ end if;
+ new.ficha_tipo:=case when new.prioridade='Normal' then 'N' else 'P' end;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+   new.service_date::text||':'||new.guide_id::text||':'||new.ficha_tipo,0));
+ select coalesce(max(v.ficha_numero),0)+1 into new.ficha_numero
+ from public.barquinha_attendance_visits v
+ where v.service_date=new.service_date and v.guide_id=new.guide_id
+   and v.ficha_tipo=new.ficha_tipo;
+ return new;
+end
+$$;
