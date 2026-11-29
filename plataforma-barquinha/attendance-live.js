@@ -6,12 +6,6 @@
   const PRIORITIES=["Normal","Idoso","Gestante","Deficiência","Outra"];
   const MODES=[["presencial","Presencial"],["distancia","À distância"],["trabalhador","Trabalhador da casa"]];
   const CLOSED=new Set(["Concluído","Não compareceu","Desistente","Cancelado"]);
-  function afterArrivalDeadline(){
-    const hour=Number(new Intl.DateTimeFormat("en-GB",{
-      timeZone:"America/Fortaleza",hour:"2-digit",hourCycle:"h23"
-    }).format(new Date()));
-    return hour>=17;
-  }
   const PHOTO_BUCKET="barquinha-attendance-photos";
   const state={userId:null,loaded:false,loading:false,error:"",notice:"",access:null,
     guides:[],workers:[],staff:[],dayTeam:[],shiftAudit:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],teamDate:"",staffEditingId:null,filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
@@ -166,10 +160,10 @@
     else if(route==="/atendimentos/pacientes")inner=patientsPage();
     else if(route==="/atendimentos/guias")inner=guidesPage();
     else if(route==="/atendimentos/equipes")inner=teamPage();
-    else if(route==="/atendimentos/autorizacoes")inner=deferred("Autorizações","As regras de autorização e exceções serão ativadas após a conclusão do fluxo básico.");
+    else if(route==="/atendimentos/autorizacoes")inner=queuePage(); // Rota legada, sem aba de autorizações.
     else if(route==="/atendimentos/expediente"||route==="/atendimentos/historico")inner=shiftPage();
     else inner=queuePage();
-    const previewNotice='<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Atendimentos à distância não exigem autorização especial; chegadas após 17h continuam sujeitas à autorização do Presidente.</div>';
+    const previewNotice='<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Por enquanto, não há fluxo de autorizações para chegadas ou modalidades. As chegadas exigem expediente iniciado e não encerrado.</div>';
     return nav(tabs)+previewNotice+info()+inner;
   }
   function deferred(title,detail){return '<section class="intro"><div class="eyebrow">EM PREPARAÇÃO</div><h1>'+esc(title)+'</h1><p>'+esc(detail)+'</p></section>';}
@@ -1166,8 +1160,6 @@
     if(!MODES.some(m=>m[0]===modalidade))return fail(form,"Modalidade de atendimento inválida.");
     if(isClosed())return fail(form,"O expediente de hoje já foi encerrado.");
     if(!isShiftStarted())return fail(form,"Inicie os atendimentos na Fila Geral antes de registrar chegadas.");
-    if(afterArrivalDeadline())
-      return fail(form,"Chegadas após 17h exigem autorização do Presidente. Este procedimento ainda está em preparação.");
     const priority=agePriority(patient.nascimento)&&prioridade==="Normal"?"Idoso":prioridade;
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
