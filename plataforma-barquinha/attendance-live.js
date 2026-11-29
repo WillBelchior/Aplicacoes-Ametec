@@ -1371,6 +1371,14 @@
     const editGuide=match("[data-live-guide-edit]");
     if(editGuide){event.preventDefault();state.guideEditingId=guide(editGuide.dataset.liveGuideEdit)?.id||null;renderCallback();return true;}
     if(match("[data-live-guide-cancel]")){event.preventDefault();state.guideEditingId=null;renderCallback();return true;}
+    const editStaff=match("[data-live-staff-edit]");
+    if(editStaff){event.preventDefault();state.staffEditingId=editStaff.dataset.liveStaffEdit;renderCallback();return true;}
+    if(match("[data-live-staff-cancel]")){event.preventDefault();state.staffEditingId=null;renderCallback();return true;}
+    const removeTeam=match("[data-live-team-remove]");
+    if(removeTeam){event.preventDefault();void removeDayTeam(removeTeam.dataset.liveTeamRemove);return true;}
+    const devExclude=match("[data-live-developer-exclude]");
+    if(devExclude){event.preventDefault();void developerExcludeVisit(devExclude.dataset.liveDeveloperExclude);return true;}
+    if(match("[data-live-reopen-day]")){event.preventDefault();void reopenDay();return true;}
     const editWorker=match("[data-live-worker-edit]");
     if(editWorker){event.preventDefault();state.workerEditingId=editWorker.dataset.liveWorkerEdit;renderCallback();return true;}
     const addWorker=match("[data-live-worker-guide]");
@@ -1408,6 +1416,8 @@
     const form=event.target;
     if(form?.id==="live-patient-form"){event.preventDefault();void patientSubmit(form);return true;}
     if(form?.id==="live-guide-form"){event.preventDefault();void guideSubmit(form);return true;}
+    if(form?.id==="live-staff-form"){event.preventDefault();void saveStaff(form);return true;}
+    if(form?.dataset?.teamForm){event.preventDefault();void addDayTeam(form);return true;}
     if(form?.id==="live-worker-form"){event.preventDefault();void workerSubmit(form);return true;}
     if(form?.id==="live-visit-edit-form"){event.preventDefault();void saveVisitEdit(form);return true;}
     if(form?.id==="live-arrival-form"){event.preventDefault();void arrivalSubmit(form);return true;}
@@ -1416,6 +1426,7 @@
   function handleChange(event){
     const target=event.target;
     if(target?.id==="live-guide-filter"){state.filter=target.value;renderCallback();return true;}
+    if(target?.id==="live-team-date"){state.teamDate=target.value||currentDay();renderCallback();return true;}
     if(target?.id==="live-history-date"){
       state.historyDate=target.value;state.historyReportVisible=false;renderCallback();return true;
     }
