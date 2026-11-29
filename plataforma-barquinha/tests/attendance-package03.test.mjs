@@ -223,3 +223,17 @@ test("A navegação e o layout incluem Equipes do Dia sem tocar em Projetos",()=
  assert.match(css,/attendance-patients-summary/);
  assert.match(css,/@media\(max-width:630px\)/);
 });
+
+test("Autorizações dispensadas: chegam após 17h com expediente aberto; segurança permanece",()=>{
+ assert.doesNotMatch(app,/\["\/atendimentos\/autorizacoes","Autorizações"\]/);
+ assert.doesNotMatch(live,/afterArrivalDeadline\(\)/);
+ assert.match(live,/isShiftStarted\(\)/);
+ assert.match(migration,/create or replace function private\.barquinha_attendance_assign_ticket\(\)/);
+ const lateRule=migration.slice(migration.indexOf(
+  "create or replace function private.barquinha_attendance_assign_ticket()"));
+ assert.doesNotMatch(lateRule,/time '17:00'/);
+ assert.match(lateRule,/Inicie os atendimentos antes de registrar chegadas/);
+ assert.match(lateRule,/Atendimentos desta data foram encerrados/);
+ assert.match(migration,/barquinha_attendance_developer_exclude_visit/);
+ assert.match(migration,/revoke all on function public\.barquinha_attendance_developer_exclude_visit/);
+});
