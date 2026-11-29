@@ -150,6 +150,7 @@
       ["/atendimentos/fila","Fila geral"],
       ["/atendimentos/pacientes","Pacientes"],
       ["/atendimentos/guias","Guias"],
+      ["/atendimentos/equipes","Equipes do Dia"],
       ["/atendimentos/autorizacoes","Autorizações"],
       ["/atendimentos/historico","Histórico de Atendimentos"]
     ];
