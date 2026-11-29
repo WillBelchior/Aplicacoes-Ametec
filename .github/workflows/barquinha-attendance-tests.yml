@@ -5,6 +5,7 @@ on:
     branches:
       - feature/barquinha-fila-fichas-e-cadastro-remoto
       - feature/barquinha-atendimentos-pacote-2-20261122
+      - feature/barquinha-atendimentos-pacote-03-equipes-20261129
   pull_request:
     paths:
       - 'plataforma-barquinha/**'

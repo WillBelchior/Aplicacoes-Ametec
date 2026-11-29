@@ -150,7 +150,8 @@
       ["/atendimentos/fila","Fila geral"],
       ["/atendimentos/pacientes","Pacientes"],
       ["/atendimentos/guias","Guias"],
-      ["/atendimentos/autorizacoes","Autorizações"],
+      ["/atendimentos/equipes","Equipes do Dia"],
+
       ["/atendimentos/historico","Histórico de Atendimentos"]
     ];
     return '<nav class="module-tabs" aria-label="Áreas de Atendimentos">' + tabs.map((t) =>

@@ -6,15 +6,9 @@
   const PRIORITIES=["Normal","Idoso","Gestante","Deficiência","Outra"];
   const MODES=[["presencial","Presencial"],["distancia","À distância"],["trabalhador","Trabalhador da casa"]];
   const CLOSED=new Set(["Concluído","Não compareceu","Desistente","Cancelado"]);
-  function afterArrivalDeadline(){
-    const hour=Number(new Intl.DateTimeFormat("en-GB",{
-      timeZone:"America/Fortaleza",hour:"2-digit",hourCycle:"h23"
-    }).format(new Date()));
-    return hour>=17;
-  }
   const PHOTO_BUCKET="barquinha-attendance-photos";
   const state={userId:null,loaded:false,loading:false,error:"",notice:"",access:null,
-    guides:[],workers:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
+    guides:[],workers:[],staff:[],dayTeam:[],shiftAudit:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],teamDate:"",staffEditingId:null,filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
     photoUrls:new Map(),photoRequests:new Set(),photoErrors:new Set(),busy:false,currentRoute:null};
   let renderCallback=()=>{},navigateCallback=route=>{location.hash="#"+route;};
   const auth=()=>window.PlatformAuth;
@@ -30,8 +24,21 @@
   const field=(name,label,type,required,extra)=>'<label>'+esc(label)+(required?" *":"")+
     '<input name="'+name+'" type="'+type+'" '+(required?"required ":"")+(extra||"")+'></label>';
   const nav=(tabs)=>tabs||"";
-  const canWrite=()=>["administrador","recepcao"].includes(state.access?.access_role);
-  const canChangeStatus=()=>["administrador","recepcao","guia"].includes(state.access?.access_role);
+  const canWrite=()=>["administrador","recepcao","desenvolvedor"].includes(state.access?.access_role);
+  const canManualExclude=()=>state.access?.access_role==="desenvolvedor";
+  const canReopenShift=()=>["administrador","desenvolvedor"].includes(state.access?.access_role);
+  const canEditTeam=()=>canWrite();
+  const TEAM_ROLES=[
+    ["aparelho","Aparelho"],["guia","Guia"],["chefe_conga","Chefe de Congá"],
+    ["assistente","Assistente"],["doutrinador","Doutrinador"],
+    ["recepcionista","Recepcionista"],["auxiliar_recepcao","Auxiliar de recepção"]
+  ];
+  const staffMember=id=>state.staff.find(s=>s.id===id);
+  const chiefForGuide=g=>staffMember(g?.chefe_conga_staff_id);
+  const staffOptions=(selected="")=>state.staff.filter(s=>s.ativo||s.id===selected)
+    .map(s=>'<option value="'+esc(s.id)+'"'+(selected===s.id?' selected':'')+
+      '>'+esc(s.nome)+'</option>').join("");
+  const canChangeStatus=()=>["administrador","recepcao","guia","desenvolvedor"].includes(state.access?.access_role);
   const isClosed=()=>state.closures.some(c=>c.service_date===currentDay());
   const shiftForDay=(date=currentDay())=>state.shifts.find(s=>s.service_date===date);
   const isShiftStarted=()=>!!shiftForDay()&&!shiftForDay().finished_at&&!isClosed();
@@ -65,7 +72,7 @@
   function connect(render,navigate){renderCallback=render;navigateCallback=navigate;}
   function resetFor(userId){
     state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
-    stopWebcam();state.guides=[];state.workers=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
+    stopWebcam();state.guides=[];state.workers=[];state.staff=[];state.dayTeam=[];state.shiftAudit=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.teamDate="";state.staffEditingId=null;state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
     state.photoUrls.clear();state.photoRequests.clear();state.photoErrors.clear();state.filter="todos";state.search="";state.queueSearch="";state.historyDate="";state.historyGuide="todos";state.historyPatient="";state.historyReportVisible=false;state.historyIncludeExcluded=false;state.guideEditingId=null;state.workerEditingId=null;
   }
   // Consultas paginadas evitam perder atendimentos antigos por causa do limite
@@ -96,7 +103,10 @@
       state.access=permission?.enabled?permission:null;
       if(!state.access){state.loaded=true;return;}
       const requests=[
-        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at").order("nome"),
+        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").order("nome"),
+        readAllPages("barquinha_attendance_staff","id,nome,member_user_id,patient_id,ativo,created_at","nome"),
+        readAllPages("barquinha_attendance_day_team","id,service_date,funcao,staff_id,guide_id,created_at","service_date",false),
+        readAllPages("barquinha_attendance_shift_audit","id,service_date,action,reason,actor_id,changed_at","changed_at",false),
         readAllPages("barquinha_attendance_guide_workers","id,guide_id,nome,funcao,ativo,created_at","created_at"),
         readAllPages("barquinha_attendance_patients",
           "id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id","nome"),
@@ -115,7 +125,7 @@
       const results=await Promise.all(requests);
       for(const result of results)if(result.error)throw result.error;
       if(auth()?.user?.id!==userId)return;
-      [state.guides,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures]=results.map(r=>r.data||[]);
+      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures]=results.map(r=>r.data||[]);
       state.loaded=true;
     }catch(error){state.error="Falha ao consultar Atendimentos: "+(error.message||error);state.loaded=true;}
     finally{state.loading=false;if(auth()?.user?.id===userId)renderCallback();}
@@ -149,10 +159,11 @@
     else if(route.startsWith("/atendimentos/paciente/"))inner=patientDetail(route);
     else if(route==="/atendimentos/pacientes")inner=patientsPage();
     else if(route==="/atendimentos/guias")inner=guidesPage();
-    else if(route==="/atendimentos/autorizacoes")inner=deferred("Autorizações","As regras de autorização e exceções serão ativadas após a conclusão do fluxo básico.");
+    else if(route==="/atendimentos/equipes")inner=teamPage();
+    else if(route==="/atendimentos/autorizacoes")inner=queuePage(); // Rota legada, sem aba de autorizações.
     else if(route==="/atendimentos/expediente"||route==="/atendimentos/historico")inner=shiftPage();
     else inner=queuePage();
-    const previewNotice='<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Atendimentos à distância não exigem autorização especial; chegadas após 17h continuam sujeitas à autorização do Presidente.</div>';
+    const previewNotice='<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Por enquanto, não há fluxo de autorizações para chegadas ou modalidades. As chegadas exigem expediente iniciado e não encerrado.</div>';
     return nav(tabs)+previewNotice+info()+inner;
   }
   function deferred(title,detail){return '<section class="intro"><div class="eyebrow">EM PREPARAÇÃO</div><h1>'+esc(title)+'</h1><p>'+esc(detail)+'</p></section>';}
@@ -231,7 +242,8 @@
     }).join("");
     const visibleCount=selected.length+(showTriage?1:0);
     const session=shiftForDay(day);
-    const startStop=canWrite()?isClosed()?'<span class="pill green">Atendimentos encerrados</span>':
+    const startStop=canWrite()?isClosed()?'<span class="pill green">Atendimentos encerrados</span>'+
+      (canReopenShift()?'<button class="button secondary" type="button" data-live-reopen-day>↺ Reabrir atendimentos de hoje</button>':""):
       isShiftStarted()?'<button class="button danger" type="button" data-live-close-day>■ Finalizar Atendimentos</button>':
       '<button class="button" type="button" data-live-start-day>▶ Iniciar Atendimentos</button>':"";
     const sessionTime=session?'<span class="attendance-live-shift-timer" data-live-shift-timer="'+
@@ -398,6 +410,9 @@
   function patientsPage(){
     const results=state.patients.filter(p=>String(p.nome||"").toLocaleLowerCase("pt-BR").includes(state.search.toLocaleLowerCase("pt-BR")));
     return title("Pacientes","Cadastros únicos, separados dos atendimentos. Pesquise e abra a ficha para consultar o histórico.")+
+      '<div class="attendance-patients-summary" role="status"><strong>'+state.patients.length+
+      '</strong><span>pacientes cadastrados</span>'+
+      (results.length===state.patients.length?'':'<small>'+results.length+' encontrados na pesquisa</small>')+'</div>'+
       '<div class="filters"><label>Buscar paciente <input id="live-patient-search" value="'+esc(state.search)+'" placeholder="Nome do paciente" autocomplete="off"></label>'+
       (canWrite()?'<button class="button" data-go="/atendimentos/novo-paciente">＋ Cadastrar paciente</button>':"")+'</div>'+
       '<div class="list-box">'+(results.map(p=>{
@@ -409,12 +424,17 @@
   function guidesPage(){
     const editing=state.guides.find(g=>g.id===state.guideEditingId);
     const worker=state.workers.find(w=>w.id===state.workerEditingId);
+    const selectedChief=editing?.chefe_conga_staff_id||"";
     const selectedWorkerGuide=worker?.guide_id||state.workerGuideId||state.guides.find(g=>g.ativo)?.id||"";
     const form=canWrite()?'<form id="live-guide-form" data-guide-id="'+esc(editing?.id||"")+
       '" class="panel attendance-guide-form">'+
       '<label>Nome do Guia <input name="nome" maxlength="120" required placeholder="Nome do Guia" value="'+
       esc(editing?.nome||"")+'"></label>'+
       '<label>Cor da coluna <input name="cor" type="color" value="'+esc(editing?.cor||"#467C9C")+'"></label>'+
+      '<label>Chefe de Congá — trabalhador que recebe o Guia'+
+      '<select name="chefe_conga_staff_id"><option value="">Ainda não definido</option>'+
+      staffOptions(selectedChief)+'</select>'+
+      '<small>Selecione alguém cadastrado em Equipes do Dia. É um vínculo do Guia, independente das funções escaladas para o dia.</small></label>'+
       '<label class="attendance-guide-active"><input name="ativo" type="checkbox"'+
       (!editing||editing.ativo?' checked':'')+'> Guia ativo</label>'+
       '<button type="submit" class="button">'+(editing?'Salvar alterações':'＋ Cadastrar Guia')+'</button>'+
@@ -430,7 +450,8 @@
         '">Editar trabalhador</button>':"")+'</div>').join("");
       return '<section class="attendance-guide-group"><div class="list-item attendance-guide-row"><div>'+
         '<strong><span class="guide-dot" style="background:'+esc(g.cor)+'"></span> '+esc(g.nome)+'</strong>'+
-        '<small>'+(g.ativo?'Ativo':'Inativo')+'</small></div>'+
+        '<small>'+(g.ativo?'Ativo':'Inativo')+' · Chefe de Congá: '+
+        esc(chiefForGuide(g)?.nome||"Não definido")+'</small></div>'+
         (canWrite()?'<div class="attendance-guide-buttons"><button type="button" class="button ghost"'+
           ' data-live-guide-edit="'+esc(g.id)+'">Editar Guia</button>'+
           '<button type="button" class="button ghost" data-live-worker-guide="'+esc(g.id)+
@@ -454,16 +475,90 @@
       '<button class="button" type="submit">'+(worker?'Salvar trabalhador':'Vincular trabalhador')+'</button>'+
       (worker?'<button type="button" class="button ghost" data-live-worker-cancel>Cancelar</button>':'')+
       '<div class="attendance-form-error" role="alert" hidden></div></form></section>':"";
-    return title("Guias","Cadastre Guias e vincule trabalhadores auxiliares a cada Guia principal. Esses trabalhadores não recebem login automático.")+
+    return title("Guias","Associe cada Guia ao Chefe de Congá responsável por recebê-lo. A escala de Aparelho, Assistente, Doutrinador e Recepção é independente.")+
+      '<p class="attendance-identity-hint">O Chefe de Congá é selecionado no cadastro de trabalhadores da casa, na aba Equipes do Dia.</p>'+
       form+'<div class="attendance-guide-list">'+(rows||'<div class="note">Nenhum Guia cadastrado.</div>')+
       '</div>'+workerForm;
   }
+  function teamPage(){
+    const date=state.teamDate||currentDay();
+    const list=state.dayTeam.filter(t=>t.service_date===date);
+    const activeStaff=state.staff.filter(s=>s.ativo);
+    const staffEditing=state.staff.find(s=>s.id===state.staffEditingId);
+    const editable=canEditTeam();
+    const roleRows=TEAM_ROLES.map(([role,label])=>{
+      const rows=list.filter(x=>x.funcao===role);
+      const choices=role==="guia"?state.guides.filter(g=>g.ativo).map(g=>
+        '<option value="'+esc(g.id)+'">'+esc(g.nome)+'</option>').join(""):
+        activeStaff.map(person=>
+        '<option value="'+esc(person.id)+'">'+esc(person.nome)+'</option>').join("");
+      const emptyText=role==="guia"?"Cadastre um Guia na aba Guias.":"Cadastre trabalhadores no banco abaixo.";
+      const selector=editable?'<form class="attendance-team-add" data-team-form="'+role+'">'+
+        '<label>Adicionar '+esc(label)+
+        '<select name="person_id" required><option value="">Selecione…</option>'+choices+
+        '</select></label><button class="button secondary" type="submit"'+
+        (choices?'':' disabled')+'>＋ Incluir</button>'+
+        '<div class="attendance-form-error" role="alert" hidden></div></form>':"";
+      return '<section class="attendance-team-section"><header><h3>'+esc(label)+'</h3>'+
+        '<span class="pill blue">'+rows.length+'</span></header>'+
+        (rows.length?'<div class="attendance-team-entries">'+rows.map(entry=>{
+          const g=entry.guide_id?guide(entry.guide_id):null;
+          const name=g?.nome||staffMember(entry.staff_id)?.nome||"Registro indisponível";
+          const chief=g?chiefForGuide(g):null;
+          return '<div class="attendance-team-entry"><div><strong>'+esc(name)+'</strong>'+
+            (g?'<small>Chefe de Congá vinculado ao Guia: '+
+              esc(chief?.nome||"Não definido")+'</small>':'')+'</div>'+
+            (editable?'<button class="button ghost" type="button" data-live-team-remove="'+
+              esc(entry.id)+'" title="Remover desta escala">Remover</button>':'')+
+            '</div>';
+        }).join("")+'</div>':'<p class="attendance-team-empty">Nenhum nome escalado.</p>')+
+        selector+(editable&&!choices?'<p class="attendance-team-empty">'+emptyText+'</p>':'')+
+        '</section>';
+    }).join("");
+    const staffItems=state.staff.map(worker=>
+      '<div class="attendance-staff-row"><div><strong>'+esc(worker.nome)+'</strong>'+
+      '<small>'+(worker.ativo?"Ativo":"Inativo")+
+      (worker.member_user_id?' · Cadastro de acesso':worker.patient_id?' · Cadastro de trabalhador da casa':' · Cadastro interno')+
+      '</small></div>'+
+      (editable?'<button type="button" class="button ghost" data-live-staff-edit="'+esc(worker.id)+'">Editar</button>':'')+
+      '</div>').join("");
+    const staffForm=editable?'<form class="panel attendance-staff-form" id="live-staff-form" data-staff-id="'+
+      esc(staffEditing?.id||"")+'"><h3>'+esc(staffEditing?"Editar trabalhador":"Cadastrar trabalhador da casa")+'</h3>'+
+      '<div class="attendance-staff-fields"><label>Nome completo<input name="nome" maxlength="120" required '+
+      'value="'+esc(staffEditing?.nome||"")+'" placeholder="Nome do trabalhador"></label>'+
+      '<label class="attendance-guide-active"><input type="checkbox" name="ativo"'+
+      (!staffEditing||staffEditing.ativo?' checked':'')+'> Ativo</label>'+
+      '<button type="submit" class="button">'+(staffEditing?"Salvar trabalhador":"＋ Cadastrar")+'</button>'+
+      (staffEditing?'<button type="button" class="button ghost" data-live-staff-cancel>Cancelar edição</button>':'')+
+      '</div><div class="attendance-form-error" role="alert" hidden></div></form>':"";
+    return title("Equipes do Dia","Organize as sete funções por data. O Chefe de Congá que recebe cada Guia é definido separadamente na aba Guias.")+
+      '<div class="attendance-team-toolbar"><label>Data da escala<input type="date" id="live-team-date" '+
+      'value="'+esc(date)+'"></label><div class="attendance-team-count"><strong>'+list.length+
+      '</strong> integrantes/funções registrados nesta data</div></div>'+
+      '<div class="attendance-team-grid">'+roleRows+'</div>'+
+      '<section class="attendance-staff-directory"><div class="attendance-staff-heading">'+
+      '<h3>Banco de trabalhadores da casa</h3><span class="pill">'+state.staff.length+' cadastrados</span></div>'+
+      '<p class="muted">Pessoas cadastradas na Plataforma e pacientes classificados como trabalhadores são incluídos no banco inicial. Também é possível cadastrar outros trabalhadores. Este cadastro não cria usuário ou login.</p>'+
+      staffForm+'<div class="attendance-staff-list">'+
+      (staffItems||'<div class="note">Nenhum trabalhador cadastrado.</div>')+'</div></section>';
+  }
+
   function maskCpf(cpf){const x=String(cpf||"");return x.length===11?"***.***.***-"+x.slice(-2):"Não informado";}
   function patientDetail(route){
     const segments=route.split("/"),p=person(segments[3]);if(!p)return alertBox("Paciente não encontrado.")+
       '<button class="button" type="button" data-go="/atendimentos/pacientes">Voltar</button>';
     const selected=state.visits.find(v=>v.id===segments[4]&&v.patient_id===p.id);
     const visits=liveVisits().filter(v=>v.patient_id===p.id).sort((a,b)=>b.ordem-a.ordem);
+    const allVisits=state.visits.filter(v=>v.patient_id===p.id).sort((a,b)=>b.service_date.localeCompare(a.service_date)||b.ordem-a.ordem);
+    const developerPanel=canManualExclude()?'<section class="attendance-developer-panel">'+
+      '<h3>Gestão manual de atendimentos — Desenvolvedor</h3>'+
+      '<p>A exclusão mantém o histórico de auditoria e não apaga o cadastro do paciente.</p>'+
+      (allVisits.map(v=>'<div class="attendance-developer-visit"><span>'+
+        fmtDay(v.service_date)+' · '+esc(guide(v.guide_id)?.nome||"Triagem")+
+        ' · '+officialTicket(v)+' · '+esc(v.status)+(v.excluded_at?' · Excluído':'')+'</span>'+
+        (!v.excluded_at?'<button class="button danger" type="button" data-live-developer-exclude="'+
+           esc(v.id)+'">Excluir atendimento</button>':'<span class="muted">Excluído da fila</span>')+
+        '</div>').join("")||'<div class="note">Nenhum atendimento deste paciente.</div>')+'</section>':"";
     let details="";
     if(state.profileTab==="dados")details='<dl><div><dt>Modalidade</dt><dd>'+
       esc(MODES.find(m=>m[0]===p.cadastro_modalidade)?.[1]||"Presencial")+'</dd></div>'+
@@ -502,7 +597,7 @@
       '<div class="module-tabs" role="group" aria-label="Seções da ficha">'+[["dados","Dados"],["historico","Histórico"],["materiais","Materiais"]].map(t=>
       '<button class="tab '+(state.profileTab===t[0]?"active":"")+'" data-live-tab="'+t[0]+'">'+t[1]+'</button>').join("")+'</div>'+details+
       (canWrite()?'<div class="attendance-detail-actions"><button class="button ghost" type="button" data-go="/atendimentos/editar-paciente/'+esc(p.id)+'">✎ Editar informações</button><button class="button" type="button" data-go="/atendimentos/nova-chegada">＋ Novo atendimento</button></div>':"")+
-      '</section>';
+      developerPanel+'</section>';
   }
 
   function guideNameAtVisit(v){
@@ -873,13 +968,134 @@
         "Não foi possível salvar o cadastro: "+(e.message||e));
     }finally{state.busy=false;if(submit?.isConnected)submit.disabled=false;}
   }
+  async function saveStaff(form){
+    if(!canEditTeam()||state.busy)return;
+    const values=new FormData(form);
+    const id=String(form.dataset.staffId||"");
+    const nome=String(values.get("nome")||"").trim().replace(/\s+/g," ");
+    const ativo=values.has("ativo");
+    if(nome.length<2||nome.length>120)return fail(form,"Informe o nome do trabalhador (2 a 120 caracteres).");
+    if(id&&!staffMember(id))return fail(form,"Trabalhador não encontrado.");
+    state.busy=true;
+    try{
+      const request=id?client().from("barquinha_attendance_staff")
+        .update({nome,ativo}).eq("id",id):
+        client().from("barquinha_attendance_staff").insert({nome,ativo});
+      const {data,error}=await request.select("id,nome,member_user_id,patient_id,ativo,created_at").single();
+      if(error)throw error;
+      const index=state.staff.findIndex(w=>w.id===data.id);
+      if(index>=0)state.staff[index]=data;else state.staff.push(data);
+      state.staff.sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+      state.staffEditingId=null;
+      state.notice=id?"Cadastro do trabalhador atualizado.":"Trabalhador incluído no banco de dados da casa.";
+      renderCallback();
+    }catch(e){fail(form,"Erro ao salvar trabalhador: "+(e.message||e));}
+    finally{state.busy=false;}
+  }
+  async function addDayTeam(form){
+    if(!canEditTeam()||state.busy)return;
+    const role=form.dataset.teamForm;
+    const date=state.teamDate||currentDay();
+    const value=String(new FormData(form).get("person_id")||"");
+    if(!TEAM_ROLES.some(r=>r[0]===role)||!/^\d{4}-\d{2}-\d{2}$/.test(date))
+      return fail(form,"Informe uma data e uma função válidas.");
+    const g=role==="guia"?guide(value):null;
+    const worker=role==="guia"?null:staffMember(value);
+    if(role==="guia"&&!g?.ativo||role!=="guia"&&!worker?.ativo)
+      return fail(form,"Selecione uma pessoa ativa para esta função.");
+    if(state.dayTeam.some(x=>x.service_date===date&&x.funcao===role&&
+      (role==="guia"?x.guide_id===value:x.staff_id===value)))
+      return fail(form,"Esta pessoa já consta nesta função do dia.");
+    state.busy=true;
+    try{
+      const payload={service_date:date,funcao:role,
+        guide_id:role==="guia"?value:null,staff_id:role==="guia"?null:value};
+      const {data,error}=await client().from("barquinha_attendance_day_team")
+        .insert(payload).select("id,service_date,funcao,guide_id,staff_id,created_at").single();
+      if(error)throw error;
+      state.dayTeam.push(data);
+      state.notice="Integrante incluído na equipe de "+fmtDay(date)+".";
+      renderCallback();
+    }catch(e){fail(form,e.code==="23505"?"Este nome já está escalado na função.":"Erro ao incluir na equipe: "+(e.message||e));}
+    finally{state.busy=false;}
+  }
+  async function removeDayTeam(id){
+    if(!canEditTeam()||state.busy)return;
+    const entry=state.dayTeam.find(t=>t.id===id);
+    if(!entry)return;
+    if(!confirm("Retirar este integrante da Equipe do Dia? Isso não altera o cadastro do trabalhador ou do Guia."))return;
+    state.busy=true;
+    try{
+      const {data,error}=await client().from("barquinha_attendance_day_team")
+        .delete().eq("id",id).select("id").single();
+      if(error)throw error;
+      if(!data?.id)throw Error("A exclusão não foi confirmada pelo banco.");
+      state.dayTeam=state.dayTeam.filter(t=>t.id!==id);
+      state.notice="Integrante retirado apenas da escala do dia.";
+      renderCallback();
+    }catch(e){state.error="Erro ao remover da Equipe do Dia: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
+  async function reopenDay(){
+    if(!canReopenShift()||state.busy||!isClosed())return;
+    if(!confirm("Reabrir o expediente de hoje? A recepção voltará a registrar chegadas e o ato ficará na auditoria."))return;
+    const raw=prompt("Motivo obrigatório para reabrir os atendimentos:");
+    if(raw===null)return;
+    const reason=raw.trim();
+    if(reason.length<5||reason.length>300){
+      state.notice="Informe um motivo de 5 a 300 caracteres para a reabertura.";renderCallback();return;
+    }
+    state.busy=true;
+    try{
+      const {data,error}=await client().rpc("barquinha_attendance_reopen_shift",{
+        p_service_date:currentDay(),p_reason:reason
+      }).single();
+      if(error)throw error;
+      if(!data||data.finished_at!==null||data.service_date!==currentDay())
+        throw Error("O banco não confirmou a reabertura do expediente.");
+      state.shifts=state.shifts.filter(s=>s.service_date!==data.service_date);
+      state.shifts.push(data);
+      state.closures=state.closures.filter(c=>c.service_date!==data.service_date);
+      state.notice="Atendimentos reabertos em "+fmtTime(new Date().toISOString())+
+        ". O motivo foi registrado e agora será possível registrar novas chegadas.";
+      renderCallback();
+    }catch(e){state.error="Não foi possível reabrir o expediente: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
+  async function developerExcludeVisit(id){
+    if(!canManualExclude()||state.busy)return;
+    const visit=state.visits.find(v=>v.id===id);
+    if(!visit||visit.excluded_at)return;
+    if(!confirm("Excluir manualmente este atendimento? O paciente será mantido e o registro permanecerá na auditoria."))return;
+    const raw=prompt("Informe o motivo da exclusão manual (5 a 300 caracteres):");
+    if(raw===null)return;
+    const reason=raw.trim();
+    if(reason.length<5||reason.length>300){
+      state.notice="Informe um motivo entre 5 e 300 caracteres.";renderCallback();return;
+    }
+    state.busy=true;
+    try{
+      const {data,error}=await client().rpc("barquinha_attendance_developer_exclude_visit",{
+        p_visit_id:visit.id,p_reason:reason
+      }).single();
+      if(error)throw error;
+      if(!data?.excluded_at)throw Error("O banco não confirmou a exclusão.");
+      Object.assign(visit,data);
+      state.notice="Atendimento excluído manualmente. Paciente e auditoria preservados.";
+      renderCallback();
+    }catch(e){state.error="Falha na exclusão manual: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
   async function guideSubmit(form){
     if(state.busy||!canWrite())return;
     const values=new FormData(form),
       id=String(form.dataset.guideId||""),
       nome=String(values.get("nome")||"").trim().replace(/\s+/g," "),
       cor=String(values.get("cor")||"#467C9C"),
-      ativo=values.get("ativo")!==null;
+      ativo=values.get("ativo")!==null,
+      chefe_conga_staff_id=String(values.get("chefe_conga_staff_id")||"")||null;
+    if(chefe_conga_staff_id&&!state.staff.some(x=>x.id===chefe_conga_staff_id&&x.ativo))
+      return fail(form,"Selecione um trabalhador ativo para Chefe de Congá."); 
     if(nome.length<2||nome.length>120)return fail(form,"Informe um nome de Guia entre 2 e 120 caracteres.");
     if(!/^#[0-9a-fA-F]{6}$/.test(cor))return fail(form,"Selecione uma cor válida.");
     if(id&&!guide(id))return fail(form,"Guia não encontrado para edição.");
@@ -888,9 +1104,9 @@
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
       const request=id?client().from("barquinha_attendance_guides")
-        .update({nome,cor,ativo}).eq("id",id):
-        client().from("barquinha_attendance_guides").insert({nome,cor,ativo});
-      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at").single();
+        .update({nome,cor,ativo,chefe_conga_staff_id}).eq("id",id):
+        client().from("barquinha_attendance_guides").insert({nome,cor,ativo,chefe_conga_staff_id});
+      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").single();
       if(error)throw error;
       const index=state.guides.findIndex(g=>g.id===saved.id);
       if(index>=0)state.guides[index]=saved;else state.guides.push(saved);
@@ -944,8 +1160,6 @@
     if(!MODES.some(m=>m[0]===modalidade))return fail(form,"Modalidade de atendimento inválida.");
     if(isClosed())return fail(form,"O expediente de hoje já foi encerrado.");
     if(!isShiftStarted())return fail(form,"Inicie os atendimentos na Fila Geral antes de registrar chegadas.");
-    if(afterArrivalDeadline())
-      return fail(form,"Chegadas após 17h exigem autorização do Presidente. Este procedimento ainda está em preparação.");
     const priority=agePriority(patient.nascimento)&&prioridade==="Normal"?"Idoso":prioridade;
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
@@ -1150,6 +1364,14 @@
     const editGuide=match("[data-live-guide-edit]");
     if(editGuide){event.preventDefault();state.guideEditingId=guide(editGuide.dataset.liveGuideEdit)?.id||null;renderCallback();return true;}
     if(match("[data-live-guide-cancel]")){event.preventDefault();state.guideEditingId=null;renderCallback();return true;}
+    const editStaff=match("[data-live-staff-edit]");
+    if(editStaff){event.preventDefault();state.staffEditingId=editStaff.dataset.liveStaffEdit;renderCallback();return true;}
+    if(match("[data-live-staff-cancel]")){event.preventDefault();state.staffEditingId=null;renderCallback();return true;}
+    const removeTeam=match("[data-live-team-remove]");
+    if(removeTeam){event.preventDefault();void removeDayTeam(removeTeam.dataset.liveTeamRemove);return true;}
+    const devExclude=match("[data-live-developer-exclude]");
+    if(devExclude){event.preventDefault();void developerExcludeVisit(devExclude.dataset.liveDeveloperExclude);return true;}
+    if(match("[data-live-reopen-day]")){event.preventDefault();void reopenDay();return true;}
     const editWorker=match("[data-live-worker-edit]");
     if(editWorker){event.preventDefault();state.workerEditingId=editWorker.dataset.liveWorkerEdit;renderCallback();return true;}
     const addWorker=match("[data-live-worker-guide]");
@@ -1187,6 +1409,8 @@
     const form=event.target;
     if(form?.id==="live-patient-form"){event.preventDefault();void patientSubmit(form);return true;}
     if(form?.id==="live-guide-form"){event.preventDefault();void guideSubmit(form);return true;}
+    if(form?.id==="live-staff-form"){event.preventDefault();void saveStaff(form);return true;}
+    if(form?.dataset?.teamForm){event.preventDefault();void addDayTeam(form);return true;}
     if(form?.id==="live-worker-form"){event.preventDefault();void workerSubmit(form);return true;}
     if(form?.id==="live-visit-edit-form"){event.preventDefault();void saveVisitEdit(form);return true;}
     if(form?.id==="live-arrival-form"){event.preventDefault();void arrivalSubmit(form);return true;}
@@ -1195,6 +1419,7 @@
   function handleChange(event){
     const target=event.target;
     if(target?.id==="live-guide-filter"){state.filter=target.value;renderCallback();return true;}
+    if(target?.id==="live-team-date"){state.teamDate=target.value||currentDay();renderCallback();return true;}
     if(target?.id==="live-history-date"){
       state.historyDate=target.value;state.historyReportVisible=false;renderCallback();return true;
     }
