@@ -14,7 +14,7 @@
   }
   const PHOTO_BUCKET="barquinha-attendance-photos";
   const state={userId:null,loaded:false,loading:false,error:"",notice:"",access:null,
-    guides:[],workers:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
+    guides:[],workers:[],staff:[],dayTeam:[],shiftAudit:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],teamDate:"",staffEditingId:null,filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
     photoUrls:new Map(),photoRequests:new Set(),photoErrors:new Set(),busy:false,currentRoute:null};
   let renderCallback=()=>{},navigateCallback=route=>{location.hash="#"+route;};
   const auth=()=>window.PlatformAuth;
@@ -30,8 +30,21 @@
   const field=(name,label,type,required,extra)=>'<label>'+esc(label)+(required?" *":"")+
     '<input name="'+name+'" type="'+type+'" '+(required?"required ":"")+(extra||"")+'></label>';
   const nav=(tabs)=>tabs||"";
-  const canWrite=()=>["administrador","recepcao"].includes(state.access?.access_role);
-  const canChangeStatus=()=>["administrador","recepcao","guia"].includes(state.access?.access_role);
+  const canWrite=()=>["administrador","recepcao","desenvolvedor"].includes(state.access?.access_role);
+  const canManualExclude=()=>state.access?.access_role==="desenvolvedor";
+  const canReopenShift=()=>["administrador","desenvolvedor"].includes(state.access?.access_role);
+  const canEditTeam=()=>canWrite();
+  const TEAM_ROLES=[
+    ["aparelho","Aparelho"],["guia","Guia"],["chefe_conga","Chefe de Congá"],
+    ["assistente","Assistente"],["doutrinador","Doutrinador"],
+    ["recepcionista","Recepcionista"],["auxiliar_recepcao","Auxiliar de recepção"]
+  ];
+  const staffMember=id=>state.staff.find(s=>s.id===id);
+  const chiefForGuide=g=>staffMember(g?.chefe_conga_staff_id);
+  const staffOptions=(selected="")=>state.staff.filter(s=>s.ativo||s.id===selected)
+    .map(s=>'<option value="'+esc(s.id)+'"'+(selected===s.id?' selected':'')+
+      '>'+esc(s.nome)+'</option>').join("");
+  const canChangeStatus=()=>["administrador","recepcao","guia","desenvolvedor"].includes(state.access?.access_role);
   const isClosed=()=>state.closures.some(c=>c.service_date===currentDay());
   const shiftForDay=(date=currentDay())=>state.shifts.find(s=>s.service_date===date);
   const isShiftStarted=()=>!!shiftForDay()&&!shiftForDay().finished_at&&!isClosed();
@@ -65,7 +78,7 @@
   function connect(render,navigate){renderCallback=render;navigateCallback=navigate;}
   function resetFor(userId){
     state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
-    stopWebcam();state.guides=[];state.workers=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
+    stopWebcam();state.guides=[];state.workers=[];state.staff=[];state.dayTeam=[];state.shiftAudit=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.teamDate="";state.staffEditingId=null;state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
     state.photoUrls.clear();state.photoRequests.clear();state.photoErrors.clear();state.filter="todos";state.search="";state.queueSearch="";state.historyDate="";state.historyGuide="todos";state.historyPatient="";state.historyReportVisible=false;state.historyIncludeExcluded=false;state.guideEditingId=null;state.workerEditingId=null;
   }
   // Consultas paginadas evitam perder atendimentos antigos por causa do limite
@@ -96,7 +109,10 @@
       state.access=permission?.enabled?permission:null;
       if(!state.access){state.loaded=true;return;}
       const requests=[
-        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at").order("nome"),
+        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").order("nome"),
+        readAllPages("barquinha_attendance_staff","id,nome,member_user_id,patient_id,ativo,created_at","nome"),
+        readAllPages("barquinha_attendance_day_team","id,service_date,funcao,staff_id,guide_id,created_at","service_date",false),
+        readAllPages("barquinha_attendance_shift_audit","id,service_date,action,reason,actor_id,changed_at","changed_at",false),
         readAllPages("barquinha_attendance_guide_workers","id,guide_id,nome,funcao,ativo,created_at","created_at"),
         readAllPages("barquinha_attendance_patients",
           "id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id","nome"),
@@ -115,7 +131,7 @@
       const results=await Promise.all(requests);
       for(const result of results)if(result.error)throw result.error;
       if(auth()?.user?.id!==userId)return;
-      [state.guides,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures]=results.map(r=>r.data||[]);
+      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures]=results.map(r=>r.data||[]);
       state.loaded=true;
     }catch(error){state.error="Falha ao consultar Atendimentos: "+(error.message||error);state.loaded=true;}
     finally{state.loading=false;if(auth()?.user?.id===userId)renderCallback();}
@@ -149,6 +165,7 @@
     else if(route.startsWith("/atendimentos/paciente/"))inner=patientDetail(route);
     else if(route==="/atendimentos/pacientes")inner=patientsPage();
     else if(route==="/atendimentos/guias")inner=guidesPage();
+    else if(route==="/atendimentos/equipes")inner=teamPage();
     else if(route==="/atendimentos/autorizacoes")inner=deferred("Autorizações","As regras de autorização e exceções serão ativadas após a conclusão do fluxo básico.");
     else if(route==="/atendimentos/expediente"||route==="/atendimentos/historico")inner=shiftPage();
     else inner=queuePage();
@@ -398,6 +415,9 @@
   function patientsPage(){
     const results=state.patients.filter(p=>String(p.nome||"").toLocaleLowerCase("pt-BR").includes(state.search.toLocaleLowerCase("pt-BR")));
     return title("Pacientes","Cadastros únicos, separados dos atendimentos. Pesquise e abra a ficha para consultar o histórico.")+
+      '<div class="attendance-patients-summary" role="status"><strong>'+state.patients.length+
+      '</strong><span>pacientes cadastrados</span>'+
+      (results.length===state.patients.length?'':'<small>'+results.length+' encontrados na pesquisa</small>')+'</div>'+
       '<div class="filters"><label>Buscar paciente <input id="live-patient-search" value="'+esc(state.search)+'" placeholder="Nome do paciente" autocomplete="off"></label>'+
       (canWrite()?'<button class="button" data-go="/atendimentos/novo-paciente">＋ Cadastrar paciente</button>':"")+'</div>'+
       '<div class="list-box">'+(results.map(p=>{
