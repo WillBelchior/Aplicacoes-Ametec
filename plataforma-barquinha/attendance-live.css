@@ -518,3 +518,109 @@
 @media(prefers-reduced-motion:reduce){
  #main-content .attendance-arrival-option{transition:none}
 }
+
+
+/* Pacote 03: Equipes do Dia, Chefe de Congá e controles de auditoria. */
+#main-content[data-section="attendance"] .attendance-patients-summary{
+ display:flex;align-items:center;gap:10px;min-width:0;
+ border:1px solid #caddea;background:#f0f7ff;border-radius:11px;
+ padding:10px 14px;margin:9px 0 10px;color:#305c7f;
+}
+#main-content .attendance-patients-summary strong{
+ font-size:25px;font-weight:850;line-height:1.15;color:#19547e;font-variant-numeric:tabular-nums;
+}
+#main-content .attendance-patients-summary span{font-size:13px;font-weight:750}
+#main-content .attendance-patients-summary small{font-size:11px;margin-left:auto;color:#617d92}
+#main-content .attendance-identity-hint{
+ font-size:12px;color:#385e7a;margin:5px 0 12px;padding:10px 12px;
+ border-left:3px solid #8cb1d2;background:#f4f9fc;border-radius:5px;
+}
+#main-content .attendance-team-toolbar{
+ display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0 17px;
+ border:1px solid #d1e0ed;background:#f7fbfe;border-radius:12px;padding:13px;
+}
+#main-content .attendance-team-toolbar label{
+ display:grid;gap:5px;color:#38546d;font-size:12px;font-weight:750;min-width:170px;
+}
+#main-content .attendance-team-toolbar input{
+ padding:9px 11px;border:1px solid #c7d9e7;border-radius:9px;
+ min-height:42px;background:white;font-size:13px;color:#23415b;
+}
+#main-content .attendance-team-count{margin-left:auto;font-size:12px;color:#385d75;display:flex;align-items:center;gap:9px}
+#main-content .attendance-team-count strong{font-size:23px;color:#1c537c;font-variant-numeric:tabular-nums}
+#main-content .attendance-team-grid{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));
+ gap:12px;align-items:stretch;
+}
+#main-content .attendance-team-section{
+ min-width:0;display:flex;flex-direction:column;
+ border:1px solid #d7e2ef;background:#fff;border-radius:12px;
+ overflow:hidden;box-shadow:0 3px 12px rgb(26 72 110 / 5%);
+}
+#main-content .attendance-team-section header{
+ display:flex;align-items:center;justify-content:space-between;gap:8px;
+ padding:12px 13px;background:#f0f6fc;border-top:3px solid #5587b8;
+}
+#main-content .attendance-team-section header h3{font-size:15px;margin:0;color:#244e73;min-width:0}
+#main-content .attendance-team-entries{padding:11px 12px;display:grid;gap:8px;max-height:250px;overflow:auto}
+#main-content .attendance-team-entry{
+ padding:9px 10px;border:1px solid #dce8f3;border-radius:8px;
+ background:#fbfdff;display:flex;justify-content:space-between;align-items:center;gap:9px;
+}
+#main-content .attendance-team-entry>div{min-width:0}
+#main-content .attendance-team-entry strong{display:block;font-size:12px;color:#264761;overflow-wrap:anywhere}
+#main-content .attendance-team-entry small{font-size:11px;display:block;margin-top:4px;color:#678093}
+#main-content .attendance-team-entry .button{font-size:11px;white-space:nowrap}
+#main-content .attendance-team-empty{padding:12px;font-size:12px;color:#7a8a99;margin:0}
+#main-content .attendance-team-add{
+ display:flex;align-items:end;gap:7px;margin-top:auto;padding:10px 12px;
+ border-top:1px solid #e5edf4;background:#fcfdff;
+}
+#main-content .attendance-team-add label{flex:1 1 auto;min-width:0;display:grid;gap:5px;font-size:11px;font-weight:750;color:#41617b}
+#main-content .attendance-team-add select{
+ width:100%;height:39px;border:1px solid #c9dbe9;padding:7px;
+ border-radius:8px;background:white;color:#38556c;font-size:12px;
+}
+#main-content .attendance-team-add button{flex:0 0 auto;min-height:39px;padding:8px}
+#main-content .attendance-staff-directory{
+ margin-top:18px;padding:14px;border:1px solid #d1dfeb;
+ border-radius:12px;background:#f8fbfd;
+}
+#main-content .attendance-staff-heading{display:flex;align-items:center;gap:10px;justify-content:space-between}
+#main-content .attendance-staff-heading h3{font-size:18px;color:#264e6d;margin:0}
+#main-content .attendance-staff-directory>.muted{font-size:12px;margin:8px 0 12px}
+#main-content .attendance-staff-form{padding:12px;margin-bottom:12px}
+#main-content .attendance-staff-form h3{font-size:15px;margin:0 0 10px}
+#main-content .attendance-staff-fields{display:flex;flex-wrap:wrap;align-items:end;gap:9px}
+#main-content .attendance-staff-fields label{display:grid;gap:6px;flex:1 1 190px;min-width:0;font-weight:750;font-size:12px;color:#3c5e79}
+#main-content .attendance-staff-fields input[type="text"],
+#main-content .attendance-staff-fields input:not([type]){
+ width:100%;height:41px;border:1px solid #c9dbe8;border-radius:9px;padding:9px;background:white;
+}
+#main-content .attendance-staff-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
+#main-content .attendance-staff-row{
+ padding:10px;border:1px solid #dde6f0;background:#fff;border-radius:9px;
+ display:flex;justify-content:space-between;align-items:center;gap:9px;
+}
+#main-content .attendance-staff-row strong{display:block;font-size:12px}
+#main-content .attendance-staff-row small{font-size:11px;color:#687d91;display:block;margin-top:3px}
+#main-content .attendance-developer-panel{
+ margin-top:18px;padding:13px;border:1px solid #e4caca;border-radius:11px;background:#fffafa;
+}
+#main-content .attendance-developer-panel h3{font-size:16px;color:#863a3e;margin:0 0 6px}
+#main-content .attendance-developer-panel p{font-size:12px;color:#745960;margin:0 0 12px}
+#main-content .attendance-developer-visit{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+ padding:9px;border-bottom:1px solid #eadada;font-size:12px;
+}
+#main-content .attendance-developer-visit:last-child{border-bottom:0}
+#main-content .attendance-developer-visit .button{font-size:11px}
+@media(max-width:630px){
+ #main-content .attendance-team-toolbar{align-items:stretch}
+ #main-content .attendance-team-count{margin-left:0}
+ #main-content .attendance-team-grid{grid-template-columns:minmax(0,1fr)}
+ #main-content .attendance-team-add{flex-wrap:wrap}
+ #main-content .attendance-staff-heading{flex-wrap:wrap}
+ #main-content .attendance-patients-summary{flex-wrap:wrap}
+ #main-content .attendance-patients-summary small{margin-left:0;width:100%}
+}
