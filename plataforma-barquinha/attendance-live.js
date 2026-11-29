@@ -973,6 +973,124 @@
         "Não foi possível salvar o cadastro: "+(e.message||e));
     }finally{state.busy=false;if(submit?.isConnected)submit.disabled=false;}
   }
+  async function saveStaff(form){
+    if(!canEditTeam()||state.busy)return;
+    const values=new FormData(form);
+    const id=String(form.dataset.staffId||"");
+    const nome=String(values.get("nome")||"").trim().replace(/\s+/g," ");
+    const ativo=values.has("ativo");
+    if(nome.length<2||nome.length>120)return fail(form,"Informe o nome do trabalhador (2 a 120 caracteres).");
+    if(id&&!staffMember(id))return fail(form,"Trabalhador não encontrado.");
+    state.busy=true;
+    try{
+      const request=id?client().from("barquinha_attendance_staff")
+        .update({nome,ativo}).eq("id",id):
+        client().from("barquinha_attendance_staff").insert({nome,ativo});
+      const {data,error}=await request.select("id,nome,member_user_id,patient_id,ativo,created_at").single();
+      if(error)throw error;
+      const index=state.staff.findIndex(w=>w.id===data.id);
+      if(index>=0)state.staff[index]=data;else state.staff.push(data);
+      state.staff.sort((a,b)=>a.nome.localeCompare(b.nome,"pt-BR"));
+      state.staffEditingId=null;
+      state.notice=id?"Cadastro do trabalhador atualizado.":"Trabalhador incluído no banco de dados da casa.";
+      renderCallback();
+    }catch(e){fail(form,"Erro ao salvar trabalhador: "+(e.message||e));}
+    finally{state.busy=false;}
+  }
+  async function addDayTeam(form){
+    if(!canEditTeam()||state.busy)return;
+    const role=form.dataset.teamForm;
+    const date=state.teamDate||currentDay();
+    const value=String(new FormData(form).get("person_id")||"");
+    if(!TEAM_ROLES.some(r=>r[0]===role)||!/^\d{4}-\d{2}-\d{2}$/.test(date))
+      return fail(form,"Informe uma data e uma função válidas.");
+    const g=role==="guia"?guide(value):null;
+    const worker=role==="guia"?null:staffMember(value);
+    if(role==="guia"&&!g?.ativo||role!=="guia"&&!worker?.ativo)
+      return fail(form,"Selecione uma pessoa ativa para esta função.");
+    if(state.dayTeam.some(x=>x.service_date===date&&x.funcao===role&&
+      (role==="guia"?x.guide_id===value:x.staff_id===value)))
+      return fail(form,"Esta pessoa já consta nesta função do dia.");
+    state.busy=true;
+    try{
+      const payload={service_date:date,funcao:role,
+        guide_id:role==="guia"?value:null,staff_id:role==="guia"?null:value};
+      const {data,error}=await client().from("barquinha_attendance_day_team")
+        .insert(payload).select("id,service_date,funcao,guide_id,staff_id,created_at").single();
+      if(error)throw error;
+      state.dayTeam.push(data);
+      state.notice="Integrante incluído na equipe de "+fmtDay(date)+".";
+      renderCallback();
+    }catch(e){fail(form,e.code==="23505"?"Este nome já está escalado na função.":"Erro ao incluir na equipe: "+(e.message||e));}
+    finally{state.busy=false;}
+  }
+  async function removeDayTeam(id){
+    if(!canEditTeam()||state.busy)return;
+    const entry=state.dayTeam.find(t=>t.id===id);
+    if(!entry)return;
+    if(!confirm("Retirar este integrante da Equipe do Dia? Isso não altera o cadastro do trabalhador ou do Guia."))return;
+    state.busy=true;
+    try{
+      const {data,error}=await client().from("barquinha_attendance_day_team")
+        .delete().eq("id",id).select("id").single();
+      if(error)throw error;
+      if(!data?.id)throw Error("A exclusão não foi confirmada pelo banco.");
+      state.dayTeam=state.dayTeam.filter(t=>t.id!==id);
+      state.notice="Integrante retirado apenas da escala do dia.";
+      renderCallback();
+    }catch(e){state.error="Erro ao remover da Equipe do Dia: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
+  async function reopenDay(){
+    if(!canReopenShift()||state.busy||!isClosed())return;
+    if(!confirm("Reabrir o expediente de hoje? A recepção voltará a registrar chegadas e o ato ficará na auditoria."))return;
+    const raw=prompt("Motivo obrigatório para reabrir os atendimentos:");
+    if(raw===null)return;
+    const reason=raw.trim();
+    if(reason.length<5||reason.length>300){
+      state.notice="Informe um motivo de 5 a 300 caracteres para a reabertura.";renderCallback();return;
+    }
+    state.busy=true;
+    try{
+      const {data,error}=await client().rpc("barquinha_attendance_reopen_shift",{
+        p_service_date:currentDay(),p_reason:reason
+      }).single();
+      if(error)throw error;
+      if(!data||data.finished_at!==null||data.service_date!==currentDay())
+        throw Error("O banco não confirmou a reabertura do expediente.");
+      state.shifts=state.shifts.filter(s=>s.service_date!==data.service_date);
+      state.shifts.push(data);
+      state.closures=state.closures.filter(c=>c.service_date!==data.service_date);
+      state.notice="Atendimentos reabertos em "+fmtTime(new Date().toISOString())+
+        ". O motivo foi registrado e agora será possível registrar novas chegadas.";
+      renderCallback();
+    }catch(e){state.error="Não foi possível reabrir o expediente: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
+  async function developerExcludeVisit(id){
+    if(!canManualExclude()||state.busy)return;
+    const visit=state.visits.find(v=>v.id===id);
+    if(!visit||visit.excluded_at)return;
+    if(!confirm("Excluir manualmente este atendimento? O paciente será mantido e o registro permanecerá na auditoria."))return;
+    const raw=prompt("Informe o motivo da exclusão manual (5 a 300 caracteres):");
+    if(raw===null)return;
+    const reason=raw.trim();
+    if(reason.length<5||reason.length>300){
+      state.notice="Informe um motivo entre 5 e 300 caracteres.";renderCallback();return;
+    }
+    state.busy=true;
+    try{
+      const {data,error}=await client().rpc("barquinha_attendance_developer_exclude_visit",{
+        p_visit_id:visit.id,p_reason:reason
+      }).single();
+      if(error)throw error;
+      if(!data?.excluded_at)throw Error("O banco não confirmou a exclusão.");
+      Object.assign(visit,data);
+      state.notice="Atendimento excluído manualmente. Paciente e auditoria preservados.";
+      renderCallback();
+    }catch(e){state.error="Falha na exclusão manual: "+(e.message||e);renderCallback();}
+    finally{state.busy=false;}
+  }
   async function guideSubmit(form){
     if(state.busy||!canWrite())return;
     const values=new FormData(form),
