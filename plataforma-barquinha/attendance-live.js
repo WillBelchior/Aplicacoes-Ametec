@@ -248,7 +248,8 @@
     }).join("");
     const visibleCount=selected.length+(showTriage?1:0);
     const session=shiftForDay(day);
-    const startStop=canWrite()?isClosed()?'<span class="pill green">Atendimentos encerrados</span>':
+    const startStop=canWrite()?isClosed()?'<span class="pill green">Atendimentos encerrados</span>'+
+      (canReopenShift()?'<button class="button secondary" type="button" data-live-reopen-day>↺ Reabrir atendimentos de hoje</button>':""):
       isShiftStarted()?'<button class="button danger" type="button" data-live-close-day>■ Finalizar Atendimentos</button>':
       '<button class="button" type="button" data-live-start-day>▶ Iniciar Atendimentos</button>':"";
     const sessionTime=session?'<span class="attendance-live-shift-timer" data-live-shift-timer="'+
@@ -553,6 +554,16 @@
       '<button class="button" type="button" data-go="/atendimentos/pacientes">Voltar</button>';
     const selected=state.visits.find(v=>v.id===segments[4]&&v.patient_id===p.id);
     const visits=liveVisits().filter(v=>v.patient_id===p.id).sort((a,b)=>b.ordem-a.ordem);
+    const allVisits=state.visits.filter(v=>v.patient_id===p.id).sort((a,b)=>b.service_date.localeCompare(a.service_date)||b.ordem-a.ordem);
+    const developerPanel=canManualExclude()?'<section class="attendance-developer-panel">'+
+      '<h3>Gestão manual de atendimentos — Desenvolvedor</h3>'+
+      '<p>A exclusão mantém o histórico de auditoria e não apaga o cadastro do paciente.</p>'+
+      (allVisits.map(v=>'<div class="attendance-developer-visit"><span>'+
+        fmtDay(v.service_date)+' · '+esc(guide(v.guide_id)?.nome||"Triagem")+
+        ' · '+officialTicket(v)+' · '+esc(v.status)+(v.excluded_at?' · Excluído':'')+'</span>'+
+        (!v.excluded_at?'<button class="button danger" type="button" data-live-developer-exclude="'+
+           esc(v.id)+'">Excluir atendimento</button>':'<span class="muted">Excluído da fila</span>')+
+        '</div>').join("")||'<div class="note">Nenhum atendimento deste paciente.</div>')+'</section>':"";
     let details="";
     if(state.profileTab==="dados")details='<dl><div><dt>Modalidade</dt><dd>'+
       esc(MODES.find(m=>m[0]===p.cadastro_modalidade)?.[1]||"Presencial")+'</dd></div>'+
@@ -591,7 +602,7 @@
       '<div class="module-tabs" role="group" aria-label="Seções da ficha">'+[["dados","Dados"],["historico","Histórico"],["materiais","Materiais"]].map(t=>
       '<button class="tab '+(state.profileTab===t[0]?"active":"")+'" data-live-tab="'+t[0]+'">'+t[1]+'</button>').join("")+'</div>'+details+
       (canWrite()?'<div class="attendance-detail-actions"><button class="button ghost" type="button" data-go="/atendimentos/editar-paciente/'+esc(p.id)+'">✎ Editar informações</button><button class="button" type="button" data-go="/atendimentos/nova-chegada">＋ Novo atendimento</button></div>':"")+
-      '</section>';
+      developerPanel+'</section>';
   }
 
   function guideNameAtVisit(v){
