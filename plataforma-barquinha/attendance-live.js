@@ -429,12 +429,17 @@
   function guidesPage(){
     const editing=state.guides.find(g=>g.id===state.guideEditingId);
     const worker=state.workers.find(w=>w.id===state.workerEditingId);
+    const selectedChief=editing?.chefe_conga_staff_id||"";
     const selectedWorkerGuide=worker?.guide_id||state.workerGuideId||state.guides.find(g=>g.ativo)?.id||"";
     const form=canWrite()?'<form id="live-guide-form" data-guide-id="'+esc(editing?.id||"")+
       '" class="panel attendance-guide-form">'+
       '<label>Nome do Guia <input name="nome" maxlength="120" required placeholder="Nome do Guia" value="'+
       esc(editing?.nome||"")+'"></label>'+
       '<label>Cor da coluna <input name="cor" type="color" value="'+esc(editing?.cor||"#467C9C")+'"></label>'+
+      '<label>Chefe de Congá — trabalhador que recebe o Guia'+
+      '<select name="chefe_conga_staff_id"><option value="">Ainda não definido</option>'+
+      staffOptions(selectedChief)+'</select>'+
+      '<small>Selecione alguém cadastrado em Equipes do Dia. É um vínculo do Guia, independente das funções escaladas para o dia.</small></label>'+
       '<label class="attendance-guide-active"><input name="ativo" type="checkbox"'+
       (!editing||editing.ativo?' checked':'')+'> Guia ativo</label>'+
       '<button type="submit" class="button">'+(editing?'Salvar alterações':'＋ Cadastrar Guia')+'</button>'+
@@ -450,7 +455,8 @@
         '">Editar trabalhador</button>':"")+'</div>').join("");
       return '<section class="attendance-guide-group"><div class="list-item attendance-guide-row"><div>'+
         '<strong><span class="guide-dot" style="background:'+esc(g.cor)+'"></span> '+esc(g.nome)+'</strong>'+
-        '<small>'+(g.ativo?'Ativo':'Inativo')+'</small></div>'+
+        '<small>'+(g.ativo?'Ativo':'Inativo')+' · Chefe de Congá: '+
+        esc(chiefForGuide(g)?.nome||"Não definido")+'</small></div>'+
         (canWrite()?'<div class="attendance-guide-buttons"><button type="button" class="button ghost"'+
           ' data-live-guide-edit="'+esc(g.id)+'">Editar Guia</button>'+
           '<button type="button" class="button ghost" data-live-worker-guide="'+esc(g.id)+
@@ -474,10 +480,73 @@
       '<button class="button" type="submit">'+(worker?'Salvar trabalhador':'Vincular trabalhador')+'</button>'+
       (worker?'<button type="button" class="button ghost" data-live-worker-cancel>Cancelar</button>':'')+
       '<div class="attendance-form-error" role="alert" hidden></div></form></section>':"";
-    return title("Guias","Cadastre Guias e vincule trabalhadores auxiliares a cada Guia principal. Esses trabalhadores não recebem login automático.")+
+    return title("Guias","Associe cada Guia ao Chefe de Congá responsável por recebê-lo. A escala de Aparelho, Assistente, Doutrinador e Recepção é independente.")+
+      '<p class="attendance-identity-hint">O Chefe de Congá é selecionado no cadastro de trabalhadores da casa, na aba Equipes do Dia.</p>'+
       form+'<div class="attendance-guide-list">'+(rows||'<div class="note">Nenhum Guia cadastrado.</div>')+
       '</div>'+workerForm;
   }
+  function teamPage(){
+    const date=state.teamDate||currentDay();
+    const list=state.dayTeam.filter(t=>t.service_date===date);
+    const activeStaff=state.staff.filter(s=>s.ativo);
+    const staffEditing=state.staff.find(s=>s.id===state.staffEditingId);
+    const editable=canEditTeam();
+    const roleRows=TEAM_ROLES.map(([role,label])=>{
+      const rows=list.filter(x=>x.funcao===role);
+      const choices=role==="guia"?state.guides.filter(g=>g.ativo).map(g=>
+        '<option value="'+esc(g.id)+'">'+esc(g.nome)+'</option>').join(""):
+        activeStaff.map(person=>
+        '<option value="'+esc(person.id)+'">'+esc(person.nome)+'</option>').join("");
+      const emptyText=role==="guia"?"Cadastre um Guia na aba Guias.":"Cadastre trabalhadores no banco abaixo.";
+      const selector=editable?'<form class="attendance-team-add" data-team-form="'+role+'">'+
+        '<label>Adicionar '+esc(label)+
+        '<select name="person_id" required><option value="">Selecione…</option>'+choices+
+        '</select></label><button class="button secondary" type="submit"'+
+        (choices?'':' disabled')+'>＋ Incluir</button></form>':"";
+      return '<section class="attendance-team-section"><header><h3>'+esc(label)+'</h3>'+
+        '<span class="pill blue">'+rows.length+'</span></header>'+
+        (rows.length?'<div class="attendance-team-entries">'+rows.map(entry=>{
+          const g=entry.guide_id?guide(entry.guide_id):null;
+          const name=g?.nome||staffMember(entry.staff_id)?.nome||"Registro indisponível";
+          const chief=g?chiefForGuide(g):null;
+          return '<div class="attendance-team-entry"><div><strong>'+esc(name)+'</strong>'+
+            (g?'<small>Chefe de Congá vinculado ao Guia: '+
+              esc(chief?.nome||"Não definido")+'</small>':'')+'</div>'+
+            (editable?'<button class="button ghost" type="button" data-live-team-remove="'+
+              esc(entry.id)+'" title="Remover desta escala">Remover</button>':'')+
+            '</div>';
+        }).join("")+'</div>':'<p class="attendance-team-empty">Nenhum nome escalado.</p>')+
+        selector+(editable&&!choices?'<p class="attendance-team-empty">'+emptyText+'</p>':'')+
+        '</section>';
+    }).join("");
+    const staffItems=state.staff.map(worker=>
+      '<div class="attendance-staff-row"><div><strong>'+esc(worker.nome)+'</strong>'+
+      '<small>'+(worker.ativo?"Ativo":"Inativo")+
+      (worker.member_user_id?' · Cadastro de acesso':worker.patient_id?' · Cadastro de trabalhador da casa':' · Cadastro interno')+
+      '</small></div>'+
+      (editable?'<button type="button" class="button ghost" data-live-staff-edit="'+esc(worker.id)+'">Editar</button>':'')+
+      '</div>').join("");
+    const staffForm=editable?'<form class="panel attendance-staff-form" id="live-staff-form" data-staff-id="'+
+      esc(staffEditing?.id||"")+'"><h3>'+esc(staffEditing?"Editar trabalhador":"Cadastrar trabalhador da casa")+'</h3>'+
+      '<div class="attendance-staff-fields"><label>Nome completo<input name="nome" maxlength="120" required '+
+      'value="'+esc(staffEditing?.nome||"")+'" placeholder="Nome do trabalhador"></label>'+
+      '<label class="attendance-guide-active"><input type="checkbox" name="ativo"'+
+      (!staffEditing||staffEditing.ativo?' checked':'')+'> Ativo</label>'+
+      '<button type="submit" class="button">'+(staffEditing?"Salvar trabalhador":"＋ Cadastrar")+'</button>'+
+      (staffEditing?'<button type="button" class="button ghost" data-live-staff-cancel>Cancelar edição</button>':'')+
+      '</div><div class="attendance-form-error" role="alert" hidden></div></form>':"";
+    return title("Equipes do Dia","Organize as sete funções por data. O Chefe de Congá que recebe cada Guia é definido separadamente na aba Guias.")+
+      '<div class="attendance-team-toolbar"><label>Data da escala<input type="date" id="live-team-date" '+
+      'value="'+esc(date)+'"></label><div class="attendance-team-count"><strong>'+list.length+
+      '</strong> integrantes/funções registrados nesta data</div></div>'+
+      '<div class="attendance-team-grid">'+roleRows+'</div>'+
+      '<section class="attendance-staff-directory"><div class="attendance-staff-heading">'+
+      '<h3>Banco de trabalhadores da casa</h3><span class="pill">'+state.staff.length+' cadastrados</span></div>'+
+      '<p class="muted">Pessoas cadastradas na Plataforma e pacientes classificados como trabalhadores são incluídos no banco inicial. Também é possível cadastrar outros trabalhadores. Este cadastro não cria usuário ou login.</p>'+
+      staffForm+'<div class="attendance-staff-list">'+
+      (staffItems||'<div class="note">Nenhum trabalhador cadastrado.</div>')+'</div></section>';
+  }
+
   function maskCpf(cpf){const x=String(cpf||"");return x.length===11?"***.***.***-"+x.slice(-2):"Não informado";}
   function patientDetail(route){
     const segments=route.split("/"),p=person(segments[3]);if(!p)return alertBox("Paciente não encontrado.")+
@@ -899,7 +968,10 @@
       id=String(form.dataset.guideId||""),
       nome=String(values.get("nome")||"").trim().replace(/\s+/g," "),
       cor=String(values.get("cor")||"#467C9C"),
-      ativo=values.get("ativo")!==null;
+      ativo=values.get("ativo")!==null,
+      chefe_conga_staff_id=String(values.get("chefe_conga_staff_id")||"")||null;
+    if(chefe_conga_staff_id&&!state.staff.some(x=>x.id===chefe_conga_staff_id&&x.ativo))
+      return fail(form,"Selecione um trabalhador ativo para Chefe de Congá."); 
     if(nome.length<2||nome.length>120)return fail(form,"Informe um nome de Guia entre 2 e 120 caracteres.");
     if(!/^#[0-9a-fA-F]{6}$/.test(cor))return fail(form,"Selecione uma cor válida.");
     if(id&&!guide(id))return fail(form,"Guia não encontrado para edição.");
@@ -908,9 +980,9 @@
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
       const request=id?client().from("barquinha_attendance_guides")
-        .update({nome,cor,ativo}).eq("id",id):
-        client().from("barquinha_attendance_guides").insert({nome,cor,ativo});
-      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at").single();
+        .update({nome,cor,ativo,chefe_conga_staff_id}).eq("id",id):
+        client().from("barquinha_attendance_guides").insert({nome,cor,ativo,chefe_conga_staff_id});
+      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").single();
       if(error)throw error;
       const index=state.guides.findIndex(g=>g.id===saved.id);
       if(index>=0)state.guides[index]=saved;else state.guides.push(saved);
