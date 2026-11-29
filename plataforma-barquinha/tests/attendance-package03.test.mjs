@@ -129,7 +129,8 @@ test("Equipes do Dia apresenta sete papéis, Guia distinto de Aparelho e trabalh
   assert.match(result,new RegExp(role));
  assert.match(result,/data-team-form="aparelho"/);
  assert.match(result,/data-team-form="guia"/);
- assert.match(result,/data-team-form="chefe_conga"/);
+ assert.doesNotMatch(result,/data-team-form="chefe_conga"/);
+ assert.match(result,/data-team-form="auxiliar_cromoterapia"/);
  assert.match(result,/id="live-team-date"/);
  assert.match(result,/Guia Esperança/);
  assert.match(result,/Chefe de Congá vinculado ao Guia: Trabalhador Chefe/);
@@ -192,11 +193,11 @@ test("Recepção pode incluir trabalhador e escalar profissional por função",a
  assert.equal(win.AttendanceLive.handleSubmit(staffEvent),true);
  for(let i=0;i<30;i++)await Promise.resolve();
  assert.ok(rows.barquinha_attendance_staff.some(s=>s.nome==="Doutrinadora"));
- const dayForm={dataset:{teamForm:"doutrinador"},values:{person_id:"s2"},
+ const dayForm={dataset:{teamForm:"doutrinador",guide:"g1"},values:{person_id:"s2"},
   querySelector(){return null}};
  assert.equal(win.AttendanceLive.handleSubmit({target:dayForm,preventDefault(){}}),true);
  for(let i=0;i<30;i++)await Promise.resolve();
- assert.ok(rows.barquinha_attendance_day_team.some(s=>s.funcao==="doutrinador"&&s.staff_id==="s2"));
+ assert.ok(rows.barquinha_attendance_day_team.some(s=>s.funcao==="doutrinador"&&s.staff_id==="s2"&&s.guide_id==="g1"));
  assert.ok(calls.some(x=>x.table==="barquinha_attendance_day_team"&&x.kind==="insert"));
 });
 test("Migração fornece RLS, equipe independente e RPC privilegiada de exclusão auditada",()=>{
@@ -236,4 +237,19 @@ test("Autorizações dispensadas: chegam após 17h com expediente aberto; segura
  assert.match(lateRule,/Atendimentos desta data foram encerrados/);
  assert.match(migration,/barquinha_attendance_developer_exclude_visit/);
  assert.match(migration,/revoke all on function public\.barquinha_attendance_developer_exclude_visit/);
+});
+
+test("Rodízio exibe atribuições históricas, horários, autor e filtros",async()=>{
+ const {win,rows}=await load();
+ rows.barquinha_attendance_team_history=[{id:1,service_date:today,funcao:"doutrinador",staff_id:"s2",guide_id:"g1",
+  staff_name:"Nome histórico",guide_name:"Guia da época",actor_name:"Operador fictício",action:"Inclusão",entry_id:"t2",changed_at:today+"T00:01:00-03:00"}];
+ rows.barquinha_attendance_shifts[0].started_at=today+"T01:00:00-03:00";
+ win.AttendanceLive.page("/atendimentos/historico","");
+ win.AttendanceLive.handleClick({target:{closest(q){return q==="[data-live-history-view]"?{dataset:{liveHistoryView:"rotation"}}:null;}}});
+ for(let i=0;i<64;i++)await Promise.resolve();
+ const page=win.AttendanceLive.page("/atendimentos/historico","");
+ for(const text of ["Nome histórico","Guia da época","Operador fictício","Dias de atuação","Horário"])assert.ok(page.includes(text),text);
+ for(const key of ["guide","staff","role","from","to"])assert.ok(page.includes('data-rotation-filter="'+key+'"'));
+ win.AttendanceLive.handleChange({target:{dataset:{rotationFilter:"role"},value:"aparelho"}});
+ assert.doesNotMatch(win.AttendanceLive.page("/atendimentos/historico",""),/Nome histórico/);
 });

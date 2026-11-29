@@ -54,7 +54,7 @@ test("Módulo inicia sem pacientes fictícios e mostra os controles reais",async
   assert.match(queue,/Registrar chegada/);
   assert.match(queue,/Nenhum Guia cadastrado/);
   assert.doesNotMatch(queue,/Maria Silva|Carlos Souza/);
-  assert.deepEqual(calls.sort(),["barquinha_attendance_access","barquinha_attendance_guides","barquinha_attendance_staff","barquinha_attendance_day_team","barquinha_attendance_shift_audit","barquinha_attendance_guide_workers","barquinha_attendance_patients","barquinha_attendance_visits","barquinha_attendance_events","barquinha_attendance_visit_audit","barquinha_attendance_shifts","barquinha_attendance_closures"].sort());
+  assert.deepEqual(calls.sort(),["barquinha_attendance_revision","barquinha_attendance_access","barquinha_attendance_guides","barquinha_attendance_staff","barquinha_attendance_day_team","barquinha_attendance_shift_audit","barquinha_attendance_guide_workers","barquinha_attendance_patients","barquinha_attendance_visits","barquinha_attendance_events","barquinha_attendance_visit_audit","barquinha_attendance_shifts","barquinha_attendance_closures"].sort());
   assert.ok(callsRender>0);
   assert.match(window.AttendanceLive.page("/atendimentos/novo-paciente",""),/live-patient-form/);
   assert.match(window.AttendanceLive.page("/atendimentos/nova-chegada",""),/live-arrival-form/);

@@ -10,7 +10,7 @@ await rm(out,{recursive:true,force:true});
 await mkdir(out,{recursive:true});
 for(const name of [
   "index.html","styles.css","attendance-live.css","modules.js",
-  "auth.js","attendance-live.js","app.js"
+  "auth.js","attendance-xlsx.js","attendance-live.js","app.js"
 ]){
   await copyFile(join(root,name),join(out,name));
 }

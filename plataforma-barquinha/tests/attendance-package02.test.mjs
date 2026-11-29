@@ -67,7 +67,7 @@ test("Turno ativo mostra Finalizar e cronômetro por ficha",async()=>{
  assert.match(q,/data-go="\/atendimentos\/nova-chegada">/);
  const edit=window.AttendanceLive.page("/atendimentos/editar-atendimento/v1","");
  assert.match(edit,/live-visit-edit-form/);
- assert.match(edit,/data-live-exclude-visit="v1"/);
+ assert.doesNotMatch(edit,/data-live-(?:developer-exclude|exclude-visit)/);
  assert.match(edit,/Tempo de atendimento/);
 });
 test("Último atendimento e remoção de foto aparecem na ficha",async()=>{
@@ -115,7 +115,7 @@ test("Histórico contém duração, apresentação da Fila Geral e opção Excel
  assert.match(page,/attendance-history-status/);
  assert.match(page,/attendance-history-ticket is-priority/);
  assert.match(page,/Tempo/);
- assert.match(page,/Mostrar registros excluídos/);
+ assert.doesNotMatch(page,/Mostrar registros excluídos/);
  assert.match(html,/attendance-xlsx.js/);
  assert.match(build,/attendance-xlsx.js/);
 });

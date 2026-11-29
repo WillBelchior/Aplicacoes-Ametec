@@ -14,7 +14,7 @@ test("A build exclusiva não disponibiliza o legado Projetos",()=>{
   assert.ok(!existsSync(join(out,"projetos")));
   assert.ok(!existsSync(join(out,"sw.js")));
   assert.deepEqual(readdirSync(out).sort(),["app.js","attendance-live.css","attendance-live.js",
-    "auth.js","index.html","manifest.webmanifest","modules.js","robots.txt","styles.css"].sort());
+    "attendance-xlsx.js","auth.js","index.html","manifest.webmanifest","modules.js","robots.txt","styles.css"].sort());
 });
 test("Projetos continua integrado na mesma origem e a recuperação não volta ao domínio antigo",()=>{
   const app=readFileSync(join(dir,"app.js"),"utf8");

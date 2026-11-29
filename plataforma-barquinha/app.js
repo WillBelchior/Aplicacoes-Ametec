@@ -510,9 +510,13 @@
   // Sincroniza automaticamente a fila quando esta tela estiver em uso.
   window.setInterval(()=>{
     if(document.visibilityState==="hidden"||!window.PlatformAuth?.user)return;
-    if(["/atendimentos/fila","/atendimentos/pacientes","/atendimentos/guias"].includes(currentRoute()))
+    if(["/atendimentos/fila","/atendimentos/pacientes","/atendimentos/guias","/atendimentos/historico","/atendimentos/equipes"].includes(currentRoute()))
       window.AttendanceLive?.syncQuietly();
   },45000);
+  window.addEventListener("focus",()=>{
+    if(["/atendimentos/equipes","/atendimentos/historico"].includes(currentRoute()))
+      window.AttendanceLive?.syncQuietly();
+  });
   window.PlatformAuth.init(render);
   render();
 })();
