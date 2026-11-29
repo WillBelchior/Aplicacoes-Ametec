@@ -34,7 +34,7 @@ Teste novo: tests/attendance-package03.test.mjs
 ### 4. Reabertura manual
 - Depois de Finalizar os Atendimentos, **administrador ou desenvolvedor** poderá clicar em "Reabrir atendimentos de hoje".
 - A operação exige motivo (5–300 caracteres), registra auditoria e restaura a abertura do expediente de **hoje**.
-- A reabertura não muda a data nem autoriza chegadas após 17h: essa regra continua separada.
+- A reabertura não muda a data. A autorização especial para chegadas após 17h está temporariamente dispensada; somente a exigência de expediente aberto permanece.
 - Dias históricos não podem ser reabertos por essa ação para evitar lançamentos retroativos sem controle.
 - Um dia reaberto poderá ser encerrado novamente, preservando a trilha de reabertura.
 
