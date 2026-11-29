@@ -151,7 +151,7 @@
       ["/atendimentos/pacientes","Pacientes"],
       ["/atendimentos/guias","Guias"],
       ["/atendimentos/equipes","Equipes do Dia"],
-      ["/atendimentos/autorizacoes","Autorizações"],
+
       ["/atendimentos/historico","Histórico de Atendimentos"]
     ];
     return '<nav class="module-tabs" aria-label="Áreas de Atendimentos">' + tabs.map((t) =>
