@@ -15,6 +15,7 @@ async function createApp(){
       {id:"g1",nome:"Guia Atual",cor:"#224466",ativo:true,created_at:"2026-10-01"},
       {id:"g2",nome:"Guia Dois",cor:"#447799",ativo:true,created_at:"2026-10-01"}
     ],
+    barquinha_attendance_staff:[{id:"s1",nome:"Trabalhador",ativo:true}],
     barquinha_attendance_patients:[
       {id:"p1",nome:"Eloísa do Vale",nascimento:"1950-02-04",guide_id:"g1"},
       {id:"p2",nome:"José Ribeiro",nascimento:"1990-03-04",guide_id:"g2"}
@@ -99,7 +100,7 @@ test("Os Guias podem ser editados sem alterar o nome registrado no histórico",a
   assert.match(edit,/value="Guia Atual"/);
   const errors={textContent:"",hidden:true};
   const form={id:"live-guide-form",dataset:{guideId:"g1"},values:{
-      nome:"Guia Renomeado",cor:"#113355",ativo:null
+      chefe_conga_staff_id:"s1",nome:"Guia Renomeado",cor:"#113355",ativo:null
     },querySelector(q){return q===".attendance-form-error"?errors:{disabled:false,isConnected:false}}
   };
   window.AttendanceLive.handleSubmit({target:form,preventDefault(){}});
@@ -159,6 +160,7 @@ test("Histórico pagina mais de mil atendimentos sem ocultar registros antigos",
   }));
   const rows={
     barquinha_attendance_guides:[{id:"g1",nome:"Guia Exemplo",cor:"#224466",ativo:true}],
+    barquinha_attendance_staff:[{id:"s1",nome:"Trabalhador",ativo:true}],
     barquinha_attendance_patients:[{id:"p1",nome:"Paciente Fictício",nascimento:"1990-01-01"}],
     barquinha_attendance_visits:visits,
     barquinha_attendance_events:[],
@@ -189,4 +191,25 @@ test("Histórico pagina mais de mil atendimentos sem ocultar registros antigos",
   assert.equal(pageTwo,1);
   assert.match(html,/1001 atendimento\(s\) encontrado\(s\)/);
   assert.match(html,/Paciente Fictício/);
+});
+
+test("Calendário e cadastro distinguem dias trabalhados, programação e Guia principal",async()=>{
+  const {window,rows,document}=await createApp();
+  window.AttendanceLive.handleClick(clickAttr("[data-calendar-year]",{calendarYear:"2026"}));
+  const dates=window.AttendanceLive.page("/atendimentos/historico","");
+  assert.match(dates,new RegExp('data-calendar-day="'+previous+'"[^>]+class="calendar-day worked'));
+  assert.match(dates,/Editar datas programadas/);
+  rows.barquinha_attendance_patients[0].guide_id="g2";
+  const patients=window.AttendanceLive.page("/atendimentos/pacientes","");
+  assert.match(patients,/Guia Dois<\/h3>.*Eloísa do Vale.*Último atendimento: 01\/10\/2026 · Guia Antigo.*Prioridade: Idoso/);
+  const fields=Object.fromEntries(["patient-search","guide","priority"].map(k=>["live-arrival-"+k,{value:""}]));
+  document.getElementById=id=>fields[id];
+  const pick=()=>window.AttendanceLive.handleClick(clickAttr("[data-live-patient-pick]",{livePatientPick:"p1"}));
+  pick();
+  assert.equal(fields["live-arrival-guide"].value,"g2");
+  rows.barquinha_attendance_patients[0].guide_id=null;
+  rows.barquinha_attendance_patients[0].prioridade_cadastro="Deficiência";
+  pick();
+  assert.equal(fields["live-arrival-guide"].value,"g1");
+  assert.equal(fields["live-arrival-priority"].value,"Deficiência");
 });

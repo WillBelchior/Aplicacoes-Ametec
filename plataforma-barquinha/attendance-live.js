@@ -51,9 +51,24 @@
       String(Math.floor((seconds%3600)/60)).padStart(2,"0")+":"+
       String(seconds%60).padStart(2,"0");
   };
-  const lastAttendanceDate=pId=>liveVisits()
-    .filter(v=>v.patient_id===pId)
-    .map(v=>v.service_date).sort().at(-1)||null;
+  function lastVisitsByPatient(){
+    const latest=new Map();
+    for(const visit of liveVisits()){
+      if(["Não compareceu","Desistente","Cancelado","Aguardando","Chamado"].includes(visit.status))continue;
+      const previous=latest.get(visit.patient_id);
+      if(!previous||visit.service_date>previous.service_date||
+        (visit.service_date===previous.service_date&&visit.ordem>previous.ordem))latest.set(visit.patient_id,visit);
+    }
+    return latest;
+  }
+  const lastAttendanceDate=id=>lastVisitsByPatient().get(id)?.service_date;
+  function patientPriority(p,last){
+    const priority=p.prioridade_cadastro||last?.prioridade||"Normal";
+    return priority==="Normal"&&agePriority(p.nascimento)?"Idoso":priority;
+  }
+  function suggestedGuide(p,last){
+    return [p.guide_id,last?.guide_id].find(id=>guide(id)?.ativo)||"";
+  }
   const officialTicket=v=>!v.guide_id?"Triagem":(v.ficha_tipo==="P"?"P":"")+String(v.ficha_numero||v.ordem||0).padStart(2,"0");
   function ageYears(date,at=currentDay()){
     if(!date)return null;
@@ -70,7 +85,7 @@
 
   function connect(render,navigate){renderCallback=render;navigateCallback=navigate;}
   function resetFor(userId){
-    state.revision=null;state.rotation=false;state.teamHistory=[];state.rotationFilters={};state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
+    state.calendar=[];state.subguides=[];state.calendarYear=Number(currentDay().slice(0,4));state.calendarEditing=false;state.subguideEdit=null;state.revision=null;state.rotation=false;state.teamHistory=[];state.rotationFilters={};state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
     stopWebcam();state.guides=[];state.workers=[];state.staff=[];state.dayTeam=[];state.shiftAudit=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.teamDate="";state.staffEditingId=null;state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
     state.photoUrls.clear();state.photoRequests.clear();state.photoErrors.clear();state.filter="todos";state.search="";state.queueSearch="";state.historyDate="";state.historyGuide="todos";state.historyPatient="";state.historyReportVisible=false;state.historyIncludeExcluded=false;state.guideEditingId=null;state.workerEditingId=null;
   }
@@ -104,13 +119,13 @@
       const revision=await client().from("barquinha_attendance_revision").select("revision").maybeSingle();
       if(revision.error)throw revision.error;
       const requests=[
-        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").order("nome"),
+        client().from("barquinha_attendance_guides").select("id,nome,cor,ativo,created_at,chefe_conga_staff_id,especialidade").order("nome"),
         readAllPages("barquinha_attendance_staff","id,nome,member_user_id,patient_id,ativo,created_at","nome"),
         readAllPages("barquinha_attendance_day_team","id,service_date,funcao,staff_id,guide_id,created_at","service_date",false),
         readAllPages("barquinha_attendance_shift_audit","id,service_date,action,reason,actor_id,changed_at","changed_at",false),
         readAllPages("barquinha_attendance_guide_workers","id,guide_id,nome,funcao,ativo,created_at","created_at"),
         readAllPages("barquinha_attendance_patients",
-          "id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id","nome"),
+          "id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id,prioridade_cadastro","nome"),
         readAllPages("barquinha_attendance_visits",
           "id,ordem,ficha_tipo,ficha_numero,guia_nome_registro,patient_id,guide_id,service_date,modalidade,prioridade,status,created_at,status_changed_at,atendimento_iniciado_em,atendimento_finalizado_em,timer_started_at,atendimento_segundos,excluded_at,excluded_by,exclusion_reason",
           "created_at",false),
@@ -121,15 +136,17 @@
         readAllPages("barquinha_attendance_shifts",
           "service_date,started_at,started_by,finished_at,finished_by,is_test","service_date",false),
         readAllPages("barquinha_attendance_closures",
-          "service_date,closed_at,closed_by","service_date",false)
+          "service_date,closed_at,closed_by","service_date",false),
+        readAllPages("barquinha_attendance_calendar","service_date","service_date"),
+        readAllPages("barquinha_attendance_subguides","id,guide_id,nome,especialidade,staff_id","nome")
       ];
       if(state.rotation&&state.currentRoute==="/atendimentos/historico")requests.push(readAllPages("barquinha_attendance_team_history","*","id",false));
       const results=await Promise.all(requests);
       for(const result of results)if(result.error)throw result.error;
       if(auth()?.user?.id!==userId)return;
-      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures]=results.map(r=>r.data||[]);
+      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures,state.calendar,state.subguides]=results.map(r=>r.data||[]);
       state.revision=revision.data?.revision;
-      if(results[11])state.teamHistory=results[11].data||[];
+      if(results[13])state.teamHistory=results[13].data||[];
       state.loaded=true;
     }catch(error){state.error="Falha ao consultar Atendimentos: "+(error.message||error);state.loaded=true;}
     finally{state.loading=false;if(auth()?.user?.id===userId)renderCallback();}
@@ -306,7 +323,8 @@
         '<strong>'+fmtDay(lastAttendanceDate(p.id))+'</strong></div>':"")+
       '<label>Telefone<input name="telefone" type="tel" maxlength="40"'+optionValue("telefone",p.telefone)+'></label>'+
       '<label>CPF<input name="cpf" type="text" maxlength="14" inputmode="numeric" autocomplete="off"'+optionValue("cpf",p.cpf)+'></label>'+
-      '<label>Guia <select name="guide_id">'+selectGuide(p.guide_id||"","Selecione o Guia")+'</select></label>'+
+      '<label>Prioridade cadastrada<select name="prioridade_cadastro"><option value="">Automática (idade e histórico)</option>'+priorityOptions(p.prioridade_cadastro||"")+'</select></label>'+
+      '<label>Guia principal <select name="guide_id">'+selectGuide(p.guide_id||"","Selecione o Guia")+'</select></label>'+
       '<label class="patient-address-field">Endereço do paciente'+
       '<textarea name="endereco" id="live-patient-address" maxlength="900" rows="3"'+
       (p.cadastro_modalidade==="distancia"?' required':'')+' placeholder="Rua, número, bairro, cidade, referência…">'+esc(p.endereco||"")+'</textarea>'+
@@ -413,17 +431,23 @@
   }
   function patientsPage(){
     const results=state.patients.filter(p=>String(p.nome||"").toLocaleLowerCase("pt-BR").includes(state.search.toLocaleLowerCase("pt-BR")));
+    const latest=lastVisitsByPatient(),groups=new Map();
+    for(const p of results){
+      const last=latest.get(p.id),group=p.guide_id||last?.guide_id||"";
+      if(!groups.has(group))groups.set(group,[]);
+      groups.get(group).push('<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
+        (last?'Último atendimento: '+fmtDay(last.service_date)+' · '+esc(guideNameAtVisit(last)):'Sem atendimento registrado')+
+        '</small><small>Prioridade: '+esc(patientPriority(p,last))+'</small></div></button>');
+    }
+    const columns=[...state.guides.map(g=>g.id),""].filter(id=>groups.has(id)).map(id=>
+      '<section class="panel"><h3>'+esc(guide(id)?.nome||"Sem Guia definido")+'</h3>'+groups.get(id).join("")+'</section>');
     return title("Pacientes","Cadastros únicos, separados dos atendimentos. Pesquise e abra a ficha para consultar o histórico.")+
       '<div class="attendance-patients-summary" role="status"><strong>'+state.patients.length+
       '</strong><span>pacientes cadastrados</span>'+
       (results.length===state.patients.length?'':'<small>'+results.length+' encontrados na pesquisa</small>')+'</div>'+
       '<div class="filters"><label>Buscar paciente <input id="live-patient-search" value="'+esc(state.search)+'" placeholder="Nome do paciente" autocomplete="off"></label>'+
       (canWrite()?'<button class="button" data-go="/atendimentos/novo-paciente">＋ Cadastrar paciente</button>':"")+'</div>'+
-      '<div class="list-box">'+(results.map(p=>{
-        const count=liveVisits().filter(v=>v.patient_id===p.id).length;
-        return '<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
-        fmtDay(p.nascimento)+' · '+count+' atendimento(s)</small></div><span>Ver ficha ›</span></button>';
-      }).join("")||'<div class="note">Nenhum paciente encontrado.</div>')+'</div>';
+      '<div class="patient-guide-columns">'+(columns.join("")||'<p>Nenhum paciente encontrado.</p>')+'</div>';
   }
   function guidesPage(){
     const editing=state.guides.find(g=>g.id===state.guideEditingId);
@@ -432,10 +456,11 @@
       '" class="panel attendance-guide-form">'+
       '<label>Nome do Guia <input name="nome" maxlength="120" required placeholder="Nome do Guia" value="'+
       esc(editing?.nome||"")+'"></label>'+
+      '<label>Especialidade (opcional)<input name="especialidade" maxlength="180" value="'+esc(editing?.especialidade)+'"></label>'+
       '<label>Cor da coluna <input name="cor" type="color" value="'+esc(editing?.cor||"#467C9C")+'"></label>'+
       '<label>Pesquisar trabalhador<input type="search" data-chief-search autocomplete="off"></label>'+
       '<label>Chefe de Congá — trabalhador que recebe o Guia'+
-      '<select name="chefe_conga_staff_id"><option value="">Ainda não definido</option>'+
+      '<select name="chefe_conga_staff_id" required><option value="">Ainda não definido</option>'+
       staffOptions(selectedChief)+'</select>'+
       '<small>Selecione alguém do cadastro de Trabalhadores da Casa. É um vínculo do Guia, independente das funções escaladas para o dia.</small></label>'+
       '<label class="attendance-guide-active"><input name="ativo" type="checkbox"'+
@@ -449,12 +474,41 @@
         '<small>'+(g.ativo?'Ativo':'Inativo')+' · Chefe de Congá: '+
         esc(chiefForGuide(g)?.nome||"Não definido")+'</small></div>'+
         (canWrite()?'<div class="attendance-guide-buttons"><button type="button" class="button ghost"'+
-          ' data-live-guide-edit="'+esc(g.id)+'">Editar Guia</button></div>':'')+'</div></section>';
+          ' data-live-guide-edit="'+esc(g.id)+'">Editar Guia</button></div>':'')+'</div>'+
+        (g.especialidade?'<p>Especialidade: '+esc(g.especialidade)+'</p>':'')+subguideSection(g)+'</section>';
     }).join("");
     return title("Guias","Associe cada Guia ao Chefe de Congá responsável por recebê-lo. A escala de Aparelho, Assistente, Doutrinador e Recepção é independente.")+
       '<p class="attendance-identity-hint">O Chefe de Congá é selecionado no cadastro de trabalhadores da casa, na aba Equipes do Dia.</p>'+
       form+'<div class="attendance-guide-list">'+(rows||'<div class="note">Nenhum Guia cadastrado.</div>')+
       '</div>';
+  }
+  function subguideSection(g){
+    const rows=state.subguides.filter(s=>s.guide_id===g.id);
+    const editing=rows.find(s=>s.id===state.subguideEdit);
+    return '<details'+(editing?' open':'')+'><summary>Subguias ('+rows.length+')</summary>'+
+      rows.map(s=>'<p><strong>'+esc(s.nome)+'</strong>'+ (s.especialidade?' · '+esc(s.especialidade):'')+
+        ' · Recebido por '+esc(staffMember(s.staff_id)?.nome)+(canWrite()?' <button class="button ghost" data-edit-subguide="'+esc(s.id)+'">Editar</button>':'')+'</p>').join("")+
+      (canWrite()?'<form data-subguide-parent="'+esc(g.id)+'" data-id="'+esc(editing?.id)+'" class="attendance-form">'+
+        '<label>Nome do Subguia<input required minlength="2" maxlength="120" name="nome" value="'+esc(editing?.nome)+'"></label>'+
+        '<label>Especialidade (opcional)<input maxlength="180" name="especialidade" value="'+esc(editing?.especialidade)+'"></label>'+
+        '<label>Trabalhador que recebe o Subguia<select required name="staff_id"><option value="">Selecione</option>'+
+        staffOptions(editing?.staff_id||g.chefe_conga_staff_id)+'</select></label><button class="button">'+(editing?'Salvar alterações':'Cadastrar Subguia')+
+        '</button><div class="attendance-form-error" role="alert" hidden></div></form>':'')+'</details>';
+  }
+  async function saveSubguide(form){
+    if(!canWrite()||state.busy)return;
+    const data=new FormData(form),id=form.dataset.id,values={nome:data.get("nome").trim(),
+      especialidade:data.get("especialidade").trim()||null,staff_id:data.get("staff_id")};
+    if(!staffMember(values.staff_id)?.ativo)return fail(form,"Selecione um trabalhador ativo.");
+    state.busy=true;
+    try{
+      const table=client().from("barquinha_attendance_subguides");
+      const result=id?await table.update(values).eq("id",id).select("id").single():
+        await table.insert({...values,guide_id:form.dataset.subguideParent});
+      if(result.error)throw result.error;
+      state.subguideEdit=null;state.notice="Subguia salvo.";refresh();
+    }catch(e){fail(form,e.code==="23505"?"Subguia já cadastrado para este Guia.":e.message);}
+    finally{state.busy=false;}
   }
   function teamPage(){
     const date=state.teamDate||currentDay();
@@ -699,6 +753,45 @@
       '<h3>Histórico das alterações</h3>'+table(["Alteração","Data do expediente","Trabalhador","Função","Guia","Responsável","Horário"],
         events.filter(e=>e.funcao!=="expediente"&&matches(e)).reverse().map(e=>[e.action,fmtDay(e.service_date),e.staff_name||"—",roleName(e.funcao),e.guide_name||"—",e.actor_name||e.actor_id||"Não registrado",fmtTime(e.changed_at)]));
   }
+  function annualCalendar(){
+    const year=state.calendarYear,scheduled=new Set(state.calendar.map(r=>r.service_date));
+    const worked=new Set([...state.shifts.filter(s=>!s.is_test),...state.closures,...liveVisits()].map(r=>r.service_date));
+    for(const shift of state.shifts)if(shift.is_test)worked.delete(shift.service_date);
+    const months=Array.from({length:12},(_,month)=>{
+      const first=new Date(year,month,1),length=new Date(year,month+1,0).getDate();
+      const days=Array.from({length},(_,i)=>{
+        const day=String(year)+'-'+String(month+1).padStart(2,"0")+'-'+String(i+1).padStart(2,"0");
+        const marked=scheduled.has(day),opened=worked.has(day);
+        const label=fmtDay(day)+(marked?' · programado':'')+(opened?' · expediente registrado':'');
+        return '<button type="button" data-calendar-day="'+day+'" aria-label="'+label+'" title="'+label+
+          '" class="calendar-day'+(opened?' worked':'')+(marked?' scheduled':'')+(state.historyDate===day?' selected':'')+
+          '"'+(i===0?' style="grid-column-start:'+(first.getDay()+1)+'"':'')+'>'+(i+1)+'</button>';
+      });
+      return '<section><h4>'+first.toLocaleString("pt-BR",{month:"long"})+'</h4><div class="calendar-days">'+
+        ["D","S","T","Q","Q","S","S"].map(d=>'<small>'+d+'</small>').join("")+days.join("")+'</div></section>';
+    });
+    return '<details class="panel annual-calendar" open>'+
+      '<summary>Calendário anual de atendimentos · '+year+'</summary><div class="filters">'+
+      '<button class="button ghost" data-calendar-year="'+(year-1)+'">← '+(year-1)+'</button><strong>'+year+'</strong>'+
+      '<button class="button ghost" data-calendar-year="'+(year+1)+'">'+(year+1)+' →</button>'+
+      (canWrite()?'<button class="button" data-calendar-edit>'+(state.calendarEditing?'Concluir edição':'Editar datas programadas')+'</button>':'')+
+      '</div><p>'+(state.calendarEditing?'Clique nos dias para marcar ou desmarcar a programação. Cada alteração é salva.':'Clique em um dia para filtrar o histórico.')+
+      ' Círculo azul: dia programado. Círculo verde: expediente registrado.</p><div class="calendar-months">'+months.join("")+'</div></details>';
+  }
+  async function toggleScheduled(day){
+    if(state.busy||!canWrite())return;
+    state.busy=true;
+    try{
+      const table=client().from("barquinha_attendance_calendar");
+      const remove=state.calendar.some(row=>row.service_date===day);
+      const result=remove?await table.delete().eq("service_date",day):await table.insert({service_date:day});
+      if(result.error&&!(result.error.code==="23505"&&!remove))throw result.error;
+      state.calendar=state.calendar.filter(r=>r.service_date!==day);
+      if(!remove)state.calendar.push({service_date:day});
+      renderCallback();
+    }catch(e){state.error="Falha ao salvar o calendário: "+e.message;renderCallback();}
+    finally{state.busy=false;}
+  }
   function shiftPage(){
     const today=currentDay(),closed=state.closures.find(c=>c.service_date===today)||
       (shiftForDay()?.finished_at?{closed_at:shiftForDay().finished_at}:null);
@@ -774,7 +867,7 @@
       (activeVisits.length?'':' disabled')+'>Exportar Excel (.xlsx)</button>'+
       (reportRows.length?'<button type="button" class="button" data-live-print>Imprimir ou salvar em PDF</button>':'')+
       '</div>';
-    return tabs+header+closing+(closed&&canReopenShift()?'<button class="button secondary" data-live-reopen-day>Reabrir expediente de hoje</button>':'')+filters+(canManualExclude()&&state.shifts.some(sh=>sh.is_test!==false&&sh.finished_at&&sh.service_date===state.historyDate)?'<button class="button danger" data-live-archive>Excluir expediente de teste selecionado</button>':'')+summary+results+actions+
+    return tabs+header+annualCalendar()+closing+(closed&&canReopenShift()?'<button class="button secondary" data-live-reopen-day>Reabrir expediente de hoje</button>':'')+filters+(canManualExclude()&&state.shifts.some(sh=>sh.is_test!==false&&sh.finished_at&&sh.service_date===state.historyDate)?'<button class="button danger" data-live-archive>Excluir expediente de teste selecionado</button>':'')+summary+results+actions+
       (reportRows.length?reportTable(reportRows,{official,caption:preview?caption:"Encerramento do dia"}):'');
   }
   async function archiveTestDay(){
@@ -969,14 +1062,14 @@
       (nascimento&&normalize(p.nome)===normalize(nome)&&p.nascimento===nascimento)));
     if(exists)return fail(form,"Possível duplicidade: "+exists.nome+". Consulte a ficha antes de continuar.");
     const payload={nome,nascimento:nascimento||null,telefone:telefone||null,cpf:cpf||null,
-      cadastro_modalidade:mode,endereco:endereco||null,guide_id};
+      cadastro_modalidade:mode,endereco:endereco||null,guide_id,prioridade_cadastro:data.get("prioridade_cadastro")||null};
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
       const file=data.get("foto"),blob=state.webcamBlob||(file?.size?await imageBlob(file):null);
       const request=id?client().from("barquinha_attendance_patients").update(payload).eq("id",id):
         client().from("barquinha_attendance_patients").insert(payload);
       const {data:saved,error}=await request
-        .select("id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id").single();
+        .select("id,nome,nascimento,telefone,cpf,encaminhamento,foto_path,created_at,cadastro_modalidade,endereco,guide_id,prioridade_cadastro").single();
       if(error)throw error;
       const index=state.patients.findIndex(p=>p.id===saved.id);
       if(index>=0)state.patients[index]=saved;else state.patients.push(saved);
@@ -1127,7 +1220,8 @@
       cor=String(values.get("cor")||"#467C9C"),
       ativo=values.get("ativo")!==null,
       chefe_conga_staff_id=String(values.get("chefe_conga_staff_id")||"")||null;
-    if(chefe_conga_staff_id&&!state.staff.some(x=>x.id===chefe_conga_staff_id&&x.ativo))
+    const especialidade=String(values.get("especialidade")||"").trim()||null;
+    if(!chefe_conga_staff_id||!state.staff.some(x=>x.id===chefe_conga_staff_id&&x.ativo))
       return fail(form,"Selecione um trabalhador ativo para Chefe de Congá."); 
     if(nome.length<2||nome.length>120)return fail(form,"Informe um nome de Guia entre 2 e 120 caracteres.");
     if(!/^#[0-9a-fA-F]{6}$/.test(cor))return fail(form,"Selecione uma cor válida.");
@@ -1137,9 +1231,9 @@
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
       const request=id?client().from("barquinha_attendance_guides")
-        .update({nome,cor,ativo,chefe_conga_staff_id}).eq("id",id):
-        client().from("barquinha_attendance_guides").insert({nome,cor,ativo,chefe_conga_staff_id});
-      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at,chefe_conga_staff_id").single();
+        .update({nome,cor,ativo,chefe_conga_staff_id,especialidade}).eq("id",id):
+        client().from("barquinha_attendance_guides").insert({nome,cor,ativo,chefe_conga_staff_id,especialidade});
+      const {data:saved,error}=await request.select("id,nome,cor,ativo,created_at,chefe_conga_staff_id,especialidade").single();
       if(error)throw error;
       const index=state.guides.findIndex(g=>g.id===saved.id);
       if(index>=0)state.guides[index]=saved;else state.guides.push(saved);
@@ -1205,14 +1299,6 @@
         (guide(guideId)?.nome||"")+" (chegada "+saved.ordem+").":
         "Chegada registrada na Triagem (ordem de chegada "+saved.ordem+
         "). A ficha de atendimento será emitida quando o Guia for escolhido.";
-      // O Guia escolhido é também o vínculo padrão do paciente para próximas chegadas.
-      // Se esta atualização falhar, a ficha já emitida permanece salva.
-      if(guideId&&patient.guide_id!==guideId){
-        const linked=await client().from("barquinha_attendance_patients")
-          .update({guide_id:guideId}).eq("id",patient.id);
-        if(!linked.error)patient.guide_id=guideId;
-        else state.notice+=" Atenção: o vínculo padrão do Guia não pôde ser salvo.";
-      }
       navigateCallback("/atendimentos/fila");void reloadEvents();
     }catch(e){fail(form,"Não foi possível registrar a chegada: "+(e.message||e));}
     finally{state.busy=false;if(submit?.isConnected)submit.disabled=false;}
@@ -1244,7 +1330,7 @@
       const {data:saved,error}=await client().rpc("barquinha_attendance_edit_visit",payload).single();
       if(error)throw error;
       Object.assign(v,saved);
-      if(saved.guide_id){const p=person(saved.patient_id);if(p)p.guide_id=saved.guide_id;}
+      if(saved.guide_id){const p=person(saved.patient_id);if(p&&!p.guide_id)p.guide_id=saved.guide_id;}
       state.notice="Registro corrigido. A alteração foi preservada na auditoria.";
       navigateCallback("/atendimentos/paciente/"+saved.patient_id+"/"+saved.id);
     }catch(e){fail(form,"Falha ao corrigir registro: "+(e.message||e));}
@@ -1265,7 +1351,7 @@
         throw Error("A ficha não foi confirmada pelo banco. Atualize a fila.");
       Object.assign(visit,data);
       const p=person(visit.patient_id);
-      if(p)p.guide_id=newGuide.id;
+      if(p&&!p.guide_id)p.guide_id=newGuide.id;
       state.notice="Paciente encaminhado da Triagem para Guia "+newGuide.nome+
         ". Ficha "+officialTicket(visit)+" emitida.";
       renderCallback();
@@ -1315,12 +1401,10 @@
     const priority=document?.getElementById?.("live-arrival-priority");
     const hint=document?.getElementById?.("live-arrival-age-hint");
     if(selected){
-      if(guideSelect)guideSelect.value=selected.guide_id&&guide(selected.guide_id)?.ativo?selected.guide_id:"";
-      if(priority)priority.value=agePriority(selected.nascimento)?"Idoso":"Normal";
-      if(hint)hint.textContent=ageYears(selected.nascimento)===null?
-        "Nascimento não informado. Selecione a prioridade aplicável.":
-        "Idade: "+ageYears(selected.nascimento)+" anos"+
-        (agePriority(selected.nascimento)?" · Prioridade idoso sugerida":" · Classificação normal sugerida");
+      const last=lastVisitsByPatient().get(selected.id);
+      if(guideSelect)guideSelect.value=suggestedGuide(selected,last);
+      if(priority)priority.value=patientPriority(selected,last);
+      if(hint)hint.textContent="Classificação sugerida: "+patientPriority(selected,last)+". Ajuste se necessário.";
     }else if(hint)hint.textContent="Selecione uma sugestão para preencher automaticamente Guia e prioridade.";
   }
   function pickArrivalPatient(id){
@@ -1368,6 +1452,17 @@
   }
   function handleClick(event){
     const match=selector=>event.target?.closest?.(selector);
+    const sub=match("[data-edit-subguide]");
+    if(sub){state.subguideEdit=sub.dataset.editSubguide;renderCallback();return true;}
+    const year=match("[data-calendar-year]");
+    if(year){state.calendarYear=Number(year.dataset.calendarYear);renderCallback();return true;}
+    if(match("[data-calendar-edit]")){state.calendarEditing=!state.calendarEditing;renderCallback();return true;}
+    const date=match("[data-calendar-day]");
+    if(date){
+      if(state.calendarEditing&&canWrite())void toggleScheduled(date.dataset.calendarDay);
+      else{state.historyDate=date.dataset.calendarDay;state.historyReportVisible=false;renderCallback();}
+      return true;
+    }
     const view=match("[data-live-history-view]");
     if(view){state.rotation=view.dataset.liveHistoryView==="rotation";if(state.rotation)refresh();else renderCallback();return true;}
     if(match("[data-live-start-test]")){void startDay(true);return true;}
@@ -1421,6 +1516,7 @@
   }
   function handleSubmit(event){
     const form=event.target;
+    if(form?.dataset?.subguideParent){event.preventDefault();void saveSubguide(form);return true;}
     if(form?.id==="live-patient-form"){event.preventDefault();void patientSubmit(form);return true;}
     if(form?.id==="live-guide-form"){event.preventDefault();void guideSubmit(form);return true;}
     if(form?.id==="live-staff-form"){event.preventDefault();void saveStaff(form);return true;}

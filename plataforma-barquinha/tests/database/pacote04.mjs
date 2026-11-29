@@ -13,7 +13,7 @@ create table public.barquinha_members(user_id uuid primary key,display_name text
 grant usage on schema auth to authenticated; grant select on public.barquinha_members to authenticated;
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
 create table storage.objects(bucket_id text,name text);`);
-for(const f of ['schema-atendimentos.sql',...['20261119_fichas','20261119_autorizacao','20261119_historico','20261119_triagem','20261122','20261129_pacote03','20261129_pacote04'].map(prefix=>'migrations/'+fs.readdirSync('migrations').find(x=>x.startsWith(prefix)))]){await sql(fs.readFileSync(f,'utf8'));console.log('OK',f);}
+for(const f of ['schema-atendimentos.sql',...['20261119_fichas','20261119_autorizacao','20261119_historico','20261119_triagem','20261122','20261129_pacote03','20261129_pacote04','20261129_pacote05'].map(prefix=>'migrations/'+fs.readdirSync('migrations').find(x=>x.startsWith(prefix)))]){await sql(fs.readFileSync(f,'utf8'));console.log('OK',f);}
 const rec='00000000-0000-4000-8000-000000000001',dev='00000000-0000-4000-8000-000000000002';
 for(const [id,role] of [[rec,'recepcao'],[dev,'desenvolvedor']]){
  await sql(`insert into auth.users values('${id}'); insert into barquinha_members values('${id}','Fixture','active'); insert into barquinha_attendance_access(user_id,access_role) values('${id}','${role}')`);
@@ -24,6 +24,11 @@ const patient=(await val("insert into barquinha_attendance_patients(nome,cadastr
 const staff=(await val('select id from barquinha_attendance_staff')).id;
 const guide=(await val(`insert into barquinha_attendance_guides(nome,chefe_conga_staff_id) values('Guia fictício','${staff}') returning id`)).id;
 assert.equal((await val("select count(*) n from barquinha_attendance_team_history where funcao='chefe_conga'")).n,1);
+await sql(`insert into barquinha_attendance_calendar values ('2028-02-29');
+ insert into barquinha_attendance_subguides(guide_id,nome,staff_id) values('${guide}','Subguia de teste','${staff}');
+ update barquinha_attendance_patients set prioridade_cadastro='Gestante' where id='${patient}';`);
+await assert.rejects(val(`insert into barquinha_attendance_subguides(guide_id,nome,staff_id) values('${guide}','SUBGUIA DE TESTE','${staff}')`),/duplicate/);
+await sql("delete from barquinha_attendance_calendar where service_date='2028-02-29'");
 const arrival=`insert into barquinha_attendance_visits(patient_id,guide_id,modalidade) values('${patient}','${guide}','distancia') returning id`;
 await assert.rejects(val(arrival),/fechado/);
 await sql(`insert into barquinha_attendance_day_team(service_date,funcao,guide_id) values((now() at time zone 'America/Fortaleza')::date,'guia','${guide}'); insert into barquinha_attendance_day_team(service_date,funcao,guide_id,staff_id) values((now() at time zone 'America/Fortaleza')::date,'doutrinador','${guide}','${staff}');`);

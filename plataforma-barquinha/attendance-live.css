@@ -624,3 +624,14 @@
  #main-content .attendance-patients-summary{flex-wrap:wrap}
  #main-content .attendance-patients-summary small{margin-left:0;width:100%}
 }
+
+.patient-guide-columns{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(17rem,22rem);gap:1rem;overflow-x:auto;align-items:start}
+.patient-guide-columns .list-item{width:100%;text-align:left}
+.annual-calendar summary,.attendance-guide-group summary{cursor:pointer;font-weight:650}
+.calendar-months{display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:1rem}
+.calendar-months h4{text-transform:capitalize;margin:.7rem 0}
+.calendar-days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.calendar-day{justify-self:center;width:2rem;height:2rem;padding:0;border:2px solid transparent;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.calendar-day.scheduled{border-color:#285bb1}
+.calendar-day.worked{border-color:#197249;background:#e7f4eb}
+.calendar-day.selected{outline:2px dotted currentColor;outline-offset:1px}

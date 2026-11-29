@@ -150,7 +150,7 @@ test("Total de pacientes cadastrados aparece antes da coluna e não varia com pe
  const html=win.AttendanceLive.page("/atendimentos/pacientes","");
  assert.match(html,/attendance-patients-summary/);
  assert.match(html,/<strong>2<\/strong><span>pacientes cadastrados<\/span>/);
- assert.ok(html.indexOf("attendance-patients-summary")<html.indexOf('class="list-box"'));
+ assert.ok(html.indexOf("attendance-patients-summary")<html.indexOf('class="patient-guide-columns"'));
 });
 test("Recepção não enxerga exclusão manual de Desenvolvedor nem reabertura",async()=>{
  const {win}=await load("recepcao",true);
