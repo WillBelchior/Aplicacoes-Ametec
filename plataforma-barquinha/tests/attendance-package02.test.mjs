@@ -13,7 +13,8 @@ const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Fortaleza",year:"
 
 function mockPortal(active){
  const rows={
-  barquinha_attendance_guides:[{id:"g1",nome:"Guia Teste",cor:"#467C9C",ativo:true,created_at:"2026-11-22T12:00:00Z"}],
+  barquinha_attendance_guides:[{id:"g1",nome:"Guia Teste",cor:"#467C9C",ativo:true,created_at:"2026-11-22T12:00:00Z",chefe_conga_staff_id:"s1"}],
+  barquinha_attendance_staff:[{id:"s1",nome:"Chefe Teste",ativo:true},{id:"s2",nome:"Outro Trabalhador",ativo:true}],
   barquinha_attendance_guide_workers:[{id:"w1",guide_id:"g1",nome:"Auxiliar",funcao:"Recepção",ativo:true}],
   barquinha_attendance_patients:[{id:"p1",nome:"Maria das Dores",cpf:"12345678909",nascimento:"1950-01-01",
     guia_id:"g1",guide_id:"g1",cadastro_modalidade:"presencial",foto_path:"p1/test.jpg"}],
@@ -78,14 +79,22 @@ test("Último atendimento e remoção de foto aparecem na ficha",async()=>{
  assert.match(form,/Último atendimento registrado/);
  assert.match(form,/live-patient-age/);
 });
-test("Trabalhador auxiliar é vinculado ao Guia sem poluir resumo por contagens",async()=>{
- const {window}=await load(true);
+test("Guia tem vínculo único com Chefe de Congá do cadastro central",async()=>{
+ const {window,rows}=await load(true);
  const page=window.AttendanceLive.page("/atendimentos/guias","");
- assert.match(page,/Auxiliar/);
- assert.match(page,/Vincular trabalhador/);
- assert.match(page,/live-worker-form/);
- assert.match(page,/data-live-worker-edit="w1"/);
+ assert.equal((page.match(/name="chefe_conga_staff_id"/g)||[]).length,1);
+ assert.match(page,/Chefe de Congá: Chefe Teste/);
+ assert.match(page,/<option value="s1">Chefe Teste<\/option>/);
+ assert.match(page,/<option value="s2">Outro Trabalhador<\/option>/);
+ assert.match(page,/data-live-guide-edit="g1"/);
+ assert.doesNotMatch(page,/Vincular trabalhador|live-worker-form|data-live-worker-edit|data-live-worker-guide/);
  assert.doesNotMatch(page,/\d+ atendimento\(s\) ·/);
+ assert.equal(rows.barquinha_attendance_guide_workers.length,1);
+ const handled=window.AttendanceLive.handleClick({target:{closest(selector){return selector==="[data-live-guide-edit]"?{dataset:{liveGuideEdit:"g1"}}:null}},preventDefault(){}});
+ assert.equal(handled,true);
+ const editing=window.AttendanceLive.page("/atendimentos/guias","");
+ assert.match(editing,/<option value="s1" selected>Chefe Teste<\/option>/);
+ assert.match(editing,/Salvar alterações/);
 });
 test("Pesquisa inteligente não mostra CPF nas sugestões e guarda ID separado",async()=>{
  const {window}=await load(true);
