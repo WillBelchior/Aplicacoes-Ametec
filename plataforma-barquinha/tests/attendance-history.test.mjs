@@ -9,7 +9,7 @@ const today=new Intl.DateTimeFormat("sv-SE",{
   timeZone:"America/Fortaleza",year:"numeric",month:"2-digit",day:"2-digit"
 }).format(new Date());
 const previous="2026-10-01";
-async function createApp(){
+async function createApp(ImageClass){
   const rows={
     barquinha_attendance_guides:[
       {id:"g1",nome:"Guia Atual",cor:"#224466",ativo:true,created_at:"2026-10-01"},
@@ -57,8 +57,8 @@ async function createApp(){
   const document={getElementById(){return null}};
   const location={hostname:"example.test",hash:"#/atendimentos/fila"};
   const MockFormData=class{constructor(form){this.form=form}get(k){return Object.prototype.hasOwnProperty.call(this.form.values,k)?this.form.values[k]:null}};
-  new Function("window","document","location","queueMicrotask","FormData",live)(
-    window,document,location,queueMicrotask,MockFormData
+  new Function("window","document","location","queueMicrotask","FormData","Image",live)(
+    window,document,location,queueMicrotask,MockFormData,ImageClass
   );
   let changes=0;
   window.AttendanceLive.connect(()=>{changes++},route=>{location.hash="#"+route});
@@ -212,4 +212,29 @@ test("Calendário e cadastro distinguem dias trabalhados, programação e Guia p
   pick();
   assert.equal(fields["live-arrival-guide"].value,"g1");
   assert.equal(fields["live-arrival-priority"].value,"Deficiência");
+});
+
+test("Foto do paciente na fila e no cadastro amplia sem navegar para a ficha",async()=>{
+  const {window,rows,document,location}=await createApp(class{set src(value){this.url=value;this.onload();}});
+  rows.barquinha_attendance_patients[0].foto_path="privada/p1.jpg";
+  for(const route of ["/atendimentos/pacientes","/atendimentos/fila"]){
+    const html=window.AttendanceLive.page(route,"");
+    assert.match(html,/data-patient-photo="p1"[^>]+>[^<]+<\/button><button[^>]+data-go=/);
+    assert.doesNotMatch(html,/data-patient-photo="p2"/);
+  }
+  let inserted,closed=false;
+  const status={replaceWith(img){this.image=img;}},closeButton={},dialog={
+    setAttribute(){},addEventListener(){},showModal(){this.open=true;},
+    querySelector(q){return q==="button"?closeButton:status;},close(){closed=true;}
+  };
+  let signed=0;
+  window.PlatformAuth.client.storage={from(){return {async createSignedUrl(){signed++;return {data:{signedUrl:"foto-de-teste"}};}}}};
+  document.body={append(node){inserted=node;}};
+  document.createElement=()=>dialog;
+  const before=location.hash;
+  assert.equal(window.AttendanceLive.handleClick(clickAttr("[data-patient-photo]",{patientPhoto:"p1"})),true);
+  for(let i=0;i<20;i++)await Promise.resolve();
+  assert.equal(inserted,dialog);assert.equal(dialog.open,true);assert.equal(signed,1);
+  assert.equal(status.image.url,"foto-de-teste");assert.equal(status.image.alt,"Foto de Eloísa do Vale");assert.equal(location.hash,before);
+  closeButton.onclick();assert.equal(closed,true);
 });

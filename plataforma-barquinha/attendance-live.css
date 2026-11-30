@@ -635,3 +635,13 @@
 .calendar-day.scheduled{border-color:#285bb1}
 .calendar-day.worked{border-color:#197249;background:#e7f4eb}
 .calendar-day.selected{outline:2px dotted currentColor;outline-offset:1px}
+
+.patient-photo-row{display:flex;align-items:center;gap:.4rem;min-width:0}
+.patient-photo-row>.queue-card-open,.patient-photo-row>.attendance-patient-row{flex:1;min-width:0}
+.patient-thumb{display:inline-grid;place-items:center;width:2.5rem;height:2.5rem;flex:none;padding:0;overflow:hidden;border:0;border-radius:50%;background:#e3edf7;color:#24466b;font-weight:650}
+button.patient-thumb{cursor:zoom-in}
+.patient-thumb img{width:100%;height:100%;object-fit:cover}
+.patient-photo-dialog{border:0;border-radius:1rem;padding:1rem;max-width:92vw;max-height:92dvh}
+.patient-photo-dialog::backdrop{background:rgba(12,24,42,.75)}
+.patient-photo-dialog header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
+.patient-photo-dialog img{display:block;max-width:84vw;max-height:72dvh;object-fit:contain;margin:auto}

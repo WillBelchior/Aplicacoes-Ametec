@@ -9,7 +9,7 @@
   const PHOTO_BUCKET="barquinha-attendance-photos";
   const state={userId:null,loaded:false,loading:false,error:"",notice:"",access:null,
     guides:[],workers:[],staff:[],dayTeam:[],shiftAudit:[],patients:[],visits:[],events:[],audit:[],shifts:[],closures:[],teamDate:"",staffEditingId:null,filter:"todos",search:"",queueSearch:"",historyDate:"",historyGuide:"todos",historyPatient:"",historyReportVisible:false,historyIncludeExcluded:false,guideEditingId:null,workerEditingId:null,profileTab:"dados",arrivalSearch:"",arrivalSelectedId:"",arrivalMatches:[],webcamStream:null,webcamBlob:null,editId:null,
-    photoUrls:new Map(),photoRequests:new Set(),photoErrors:new Set(),busy:false,currentRoute:null};
+    photoUrls:new Map(),photoRequests:new Map(),photoErrors:new Set(),busy:false,currentRoute:null};
   let renderCallback=()=>{},navigateCallback=route=>{location.hash="#"+route;};
   const auth=()=>window.PlatformAuth;
   const client=()=>auth()?.client;
@@ -87,6 +87,7 @@
   function resetFor(userId){
     state.calendar=[];state.subguides=[];state.calendarYear=Number(currentDay().slice(0,4));state.calendarEditing=false;state.subguideEdit=null;state.revision=null;state.rotation=false;state.teamHistory=[];state.rotationFilters={};state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
     stopWebcam();state.guides=[];state.workers=[];state.staff=[];state.dayTeam=[];state.shiftAudit=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.teamDate="";state.staffEditingId=null;state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
+    photoObserver?.disconnect();photoDialog?.close();
     state.photoUrls.clear();state.photoRequests.clear();state.photoErrors.clear();state.filter="todos";state.search="";state.queueSearch="";state.historyDate="";state.historyGuide="todos";state.historyPatient="";state.historyReportVisible=false;state.historyIncludeExcluded=false;state.guideEditingId=null;state.workerEditingId=null;
   }
   // Consultas paginadas evitam perder atendimentos antigos por causa do limite
@@ -164,6 +165,7 @@
     if(!user)return "";
     if(state.userId!==user.id)resetFor(user.id);
     if(state.currentRoute!==route){
+      photoDialog?.close();photoObserver?.disconnect();
       if(state.currentRoute?.includes("paciente")){stopWebcam();state.webcamBlob=null;}
       if(route!=="/atendimentos/historico")state.rotation=false;
       if(route==="/atendimentos/nova-chegada"){state.arrivalSearch="";state.arrivalSelectedId="";}
@@ -191,6 +193,7 @@
   function deferred(title,detail){return '<section class="intro"><div class="eyebrow">EM PREPARAÇÃO</div><h1>'+esc(title)+'</h1><p>'+esc(detail)+'</p></section>';}
   function title(t,description){return '<section class="intro"><div class="eyebrow">ATENDIMENTOS BARQUINHA</div><h1>'+esc(t)+'</h1><p>'+esc(description)+'</p></section>';}
   function queuePage(){
+    queueMicrotask(observePatientPhotos);
     const day=currentDay(),today=liveVisits().filter(v=>v.service_date===day);
     const pending=today.filter(v=>!CLOSED.has(v.status));
     const completed=today.filter(v=>CLOSED.has(v.status));
@@ -213,10 +216,10 @@
       const guideOptions=state.guides.filter(g=>g.ativo).map(g=>
         '<option value="'+esc(g.id)+'">'+esc(g.nome)+'</option>').join("");
       return '<div class="queue-card queue-triage-card'+(priority?' queue-card-priority':'')+'">'+
-        '<button type="button" class="queue-card-open" data-go="/atendimentos/paciente/'+esc(p.id)+'/'+esc(v.id)+
+        '<div class="patient-photo-row">'+patientThumbnail(p)+'<button type="button" class="queue-card-open" data-go="/atendimentos/paciente/'+esc(p.id)+'/'+esc(v.id)+
         '"><span class="queue-inner"><strong class="ticket triage-ticket">Chegada '+v.ordem+
         '</strong><span class="queue-details"><strong>'+esc(p.nome)+'</strong><small>'+
-        esc(v.prioridade)+' · Aguardando Guia</small></span></span></button>'+
+        esc(v.prioridade)+' · Aguardando Guia</small></span></span></button></div>'+
         '<div class="queue-status-line"><span class="queue-priority-flag'+(priority?' is-priority':'')+'">'+
         (priority?'PRIORITÁRIO':'TRIAGEM')+'</span>'+
         '<label class="triage-route-label">Encaminhar para o Guia'+
@@ -238,12 +241,12 @@
         const p=person(v.patient_id);if(!p)return "";
         const priority=v.ficha_tipo==="P";
         return '<div class="queue-card'+(priority?' queue-card-priority':'')+(CLOSED.has(v.status)?' queue-card-finished':'')+'">'+
-          '<button type="button" class="queue-card-open" data-go="/atendimentos/paciente/'+esc(p.id)+'/'+esc(v.id)+
+          '<div class="patient-photo-row">'+patientThumbnail(p)+'<button type="button" class="queue-card-open" data-go="/atendimentos/paciente/'+esc(p.id)+'/'+esc(v.id)+
           '" aria-label="Abrir ficha de '+esc(p.nome)+'"><span class="queue-row"><span class="guide-rail" style="background:'+esc(g.cor)+
           '"></span><span class="queue-inner"><strong class="ticket'+(priority?' priority-ticket':'')+'">'+officialTicket(v)+
           '</strong><span class="queue-details"><strong>'+esc(p.nome)+'</strong><small>'+
           esc(v.prioridade)+' · '+esc(MODES.find(m=>m[0]===v.modalidade)?.[1]||v.modalidade)+
-          '</small></span><span class="chevron" aria-hidden="true">›</span></span></span></button>'+
+          '</small></span><span class="chevron" aria-hidden="true">›</span></span></span></button></div>'+
           '<div class="queue-status-line"><span class="queue-priority-flag'+(priority?' is-priority':'')+'">'+
           (priority?'PRIORITÁRIO':'NORMAL')+'</span>'+
           '<select class="queue-inline-status" data-live-status="'+esc(v.id)+'" aria-label="Situação de '+esc(p.nome)+'"'+
@@ -430,14 +433,15 @@
       '</div><p class="attendance-audit-notice">Exclusões não apagam a auditoria: ficam registradas com motivo, usuário e horário.</p></form>';
   }
   function patientsPage(){
+    queueMicrotask(observePatientPhotos);
     const results=state.patients.filter(p=>String(p.nome||"").toLocaleLowerCase("pt-BR").includes(state.search.toLocaleLowerCase("pt-BR")));
     const latest=lastVisitsByPatient(),groups=new Map();
     for(const p of results){
       const last=latest.get(p.id),group=p.guide_id||last?.guide_id||"";
       if(!groups.has(group))groups.set(group,[]);
-      groups.get(group).push('<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
+      groups.get(group).push('<div class="patient-photo-row">'+patientThumbnail(p)+'<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
         (last?'Último atendimento: '+fmtDay(last.service_date)+' · '+esc(guideNameAtVisit(last)):'Sem atendimento registrado')+
-        '</small><small>Prioridade: '+esc(patientPriority(p,last))+'</small></div></button>');
+        '</small><small>Prioridade: '+esc(patientPriority(p,last))+'</small></div></button></div>');
     }
     const columns=[...state.guides.map(g=>g.id),""].filter(id=>groups.has(id)).map(id=>
       '<section class="panel"><h3>'+esc(guide(id)?.nome||"Sem Guia definido")+'</h3>'+groups.get(id).join("")+'</section>');
@@ -596,8 +600,12 @@
         '<div class="attendance-event-list">'+changes.map(e=>'<small>'+fmtTime(e.changed_at)+' · '+esc(e.previous_status||"Entrada")+' → '+esc(e.next_status)+'</small>').join("")+'</div></div>';
     }).join("")||'<div class="note">Este paciente ainda não possui atendimentos.</div>')+'</div>';
     if(state.profileTab==="materiais")details='<div class="note">O controle de materiais e devoluções será implementado em uma próxima etapa.</div>';
-    if(p.foto_path&&!state.photoUrls.has(p.foto_path)&&!state.photoErrors.has(p.foto_path))loadSignedPhoto(p.foto_path);
-    const img=p.foto_path&&state.photoUrls.has(p.foto_path)?'<img class="avatar patient-avatar" alt="Foto de '+esc(p.nome)+'" src="'+esc(state.photoUrls.get(p.foto_path))+'">':
+    const url=cachedPhoto(p.foto_path);
+    if(p.foto_path&&!url&&!state.photoRequests.has(p.foto_path)&&!state.photoErrors.has(p.foto_path)){
+      const user=state.userId;
+      signedPhoto(p.foto_path).then(()=>{if(user===state.userId&&state.currentRoute===route)renderCallback();});
+    }
+    const img=url?'<img class="avatar patient-avatar" alt="Foto de '+esc(p.nome)+'" src="'+esc(url)+'">':
       '<div class="avatar patient-avatar attendance-avatar-fallback" aria-label="Sem fotografia">♙</div>';
     const current=selected?'<div class="attendance-current"><div class="guide-highlight"><i style="background:'+esc(guide(selected.guide_id)?.cor||"#b58b45")+'"></i>'+
       '<div><strong>Atendimento selecionado · '+esc(guide(selected.guide_id)?.nome?"Guia "+guide(selected.guide_id).nome:"Triagem — aguardando Guia")+'</strong>'+
@@ -958,15 +966,71 @@
       state.error="Não foi possível remover a foto: "+(e.message||e);renderCallback();
     }finally{state.busy=false;}
   }
-  async function loadSignedPhoto(path){
-    if(state.photoRequests.has(path))return;
-    state.photoRequests.add(path);
-    try{
+  let photoObserver=null,photoDialog=null;
+  function cachedPhoto(path){
+    const entry=state.photoUrls.get(path);
+    return entry&&entry.expires>Date.now()?entry.url:"";
+  }
+  function signedPhoto(path){
+    const cached=cachedPhoto(path);
+    if(cached)return Promise.resolve(cached);
+    if(state.photoRequests.has(path))return state.photoRequests.get(path);
+    const user=state.userId;
+    const request=Promise.resolve().then(async()=>{
       const {data,error}=await client().storage.from(PHOTO_BUCKET).createSignedUrl(path,600);
       if(error)throw error;
-      state.photoUrls.set(path,data.signedUrl);
-    }catch(e){state.photoErrors.add(path);}
-    finally{state.photoRequests.delete(path);renderCallback();}
+      if(state.userId!==user||auth()?.user?.id!==user)return "";
+      state.photoUrls.set(path,{url:data.signedUrl,expires:Date.now()+540000});
+      return data.signedUrl;
+    }).catch(()=>{if(state.userId===user)state.photoErrors.add(path);return "";})
+      .finally(()=>{if(state.photoRequests.get(path)===request)state.photoRequests.delete(path);});
+    state.photoRequests.set(path,request);
+    return request;
+  }
+  function patientThumbnail(p){
+    const initials=esc((p.nome||"").trim().split(/\s+/u).slice(0,2).map(word=>Array.from(word)[0]).join(""));
+    if(!p.foto_path)return '<span class="patient-thumb" title="Sem fotografia">'+initials+'</span>';
+    return '<button type="button" class="patient-thumb" data-patient-photo="'+esc(p.id)+'" aria-label="Ampliar foto de '+esc(p.nome)+'">'+initials+'</button>';
+  }
+  async function showThumbnail(button){
+    const p=person(button.dataset.patientPhoto);
+    if(!p?.foto_path)return;
+    const url=await signedPhoto(p.foto_path);
+    if(!url||!button.isConnected)return;
+    const img=new Image();
+    img.alt="";img.onload=()=>button.replaceChildren(img);img.src=url;
+  }
+  function observePatientPhotos(){
+    photoObserver?.disconnect();
+    const buttons=document.querySelectorAll?.("[data-patient-photo]")||[];
+    if(!buttons.length)return;
+    if(!window.IntersectionObserver){buttons.forEach(showThumbnail);return;}
+    photoObserver=new window.IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting){
+        photoObserver?.unobserve(entry.target);void showThumbnail(entry.target);
+      }
+    },{rootMargin:"120px"});
+    buttons.forEach(button=>photoObserver.observe(button));
+  }
+  async function zoomPhoto(id){
+    const p=person(id);
+    if(!p?.foto_path)return;
+    photoDialog?.close();
+    const dialog=document.createElement("dialog");
+    photoDialog=dialog;dialog.className="patient-photo-dialog";dialog.setAttribute("aria-label","Foto de "+p.nome);
+    dialog.innerHTML='<header><strong>'+esc(p.nome)+'</strong><button type="button" class="button ghost">Fechar</button></header><p role="status">Carregando foto…</p>';
+    dialog.querySelector("button").onclick=()=>dialog.close();
+    dialog.onclick=e=>{if(e.target===dialog)dialog.close();};
+    dialog.addEventListener("close",()=>{dialog.remove();if(photoDialog===dialog)photoDialog=null;},{once:true});
+    document.body.append(dialog);dialog.showModal();
+    const url=await signedPhoto(p.foto_path);
+    if(!dialog.open)return;
+    const status=dialog.querySelector("p");
+    if(!url){status.textContent="Foto indisponível no momento.";return;}
+    const img=new Image();img.alt="Foto de "+p.nome;
+    img.onload=()=>status.replaceWith(img);
+    img.onerror=()=>{status.textContent="Foto indisponível no momento.";state.photoUrls.delete(p.foto_path);};
+    img.src=url;
   }
   function cpfDigits(v){return String(v||"").replace(/\D/g,"");}
   function validCpf(v){
@@ -1452,6 +1516,8 @@
   }
   function handleClick(event){
     const match=selector=>event.target?.closest?.(selector);
+    const thumbnail=match("[data-patient-photo]");
+    if(thumbnail){event.preventDefault();void zoomPhoto(thumbnail.dataset.patientPhoto);return true;}
     const sub=match("[data-edit-subguide]");
     if(sub){state.subguideEdit=sub.dataset.editSubguide;renderCallback();return true;}
     const year=match("[data-calendar-year]");
