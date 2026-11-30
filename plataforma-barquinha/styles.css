@@ -264,3 +264,16 @@ small { font-size: 12px; }
 .module-card .card-top{margin-bottom:8px}
 .module-card .card-icon{margin:0}
 @media(max-width:420px){.module-card{min-height:0}.mobile-nav{font-size:10px;padding:7px 2px}}
+
+@media screen and (max-width: 650px) {
+  .topbar { flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+  .top-actions { flex-wrap: wrap; min-width: 0; gap: 8px; }
+  .mobile-nav, .platform-project-tabs .tab, .platform-logout-top { min-height: 44px; }
+  .module-card { min-height: auto; gap: 8px; }
+  .project-embed { padding-inline: 8px; }
+  #projects-frame { min-height: min(460px, 65dvh); }
+  .banner { padding: 14px; margin-bottom: 12px; }
+  .intro { margin-bottom: 12px; }
+  .grid-2, .grid-3 { gap: 10px; }
+  .card { padding: 14px; }
+}
