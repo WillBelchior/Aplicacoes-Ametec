@@ -37,7 +37,8 @@ test("module manager powers all major entry points",()=>{
   assert.match(app,/const registry=window\.BarquinhaRegistry\.modules/);
   assert.match(app,/churchPage\(route\)/);
   assert.match(html,/src="\.\/modules\.js"/);
-  assert.match(styles,/\.mobile-bottom\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\)/);
+  assert.match(app, /<details class="mobile-menu"><summary>Menu/);
+  assert.doesNotMatch(app, /class="mobile-bottom"/);
 });
 test("SSO continues requiring an active member",()=>{
   assert.match(auth,/barquinha_members/);

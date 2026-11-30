@@ -673,3 +673,15 @@ button.patient-thumb{cursor:zoom-in}
   #main-content .queue-guide-body .queue-details small { font-size: 12px; }
   #main-content .queue-guide-header { min-height: 44px; }
 }
+
+@media screen and (max-width:920px), screen and (orientation:landscape) and (pointer:coarse) and (max-height:540px) {
+  #main-content[data-section="attendance"], #main-content:has(.queue-board-scroll) { padding-bottom: max(12px,env(safe-area-inset-bottom)); }
+}
+@media screen and (orientation:landscape) and (max-height:540px) and (pointer:coarse) {
+  #main-content:has(.queue-board-scroll) .metrics { grid-template-columns: repeat(auto-fit,minmax(6.6rem,1fr)); }
+  #main-content .queue-board:not(.single) { width: 100%; gap: 8px; grid-template-columns: repeat(var(--guide-count),minmax(min(15rem,80vw),1fr)); }
+  .patient-guide-columns { grid-auto-columns: minmax(15rem,1fr); }
+  #main-content[data-section="attendance"] .attendance-form .patient-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .calendar-months { grid-template-columns: repeat(auto-fit,minmax(14rem,1fr)); }
+  #projects-frame { min-height: 65dvh; }
+}

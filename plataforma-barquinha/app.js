@@ -85,14 +85,15 @@
       window.BarquinhaRegistry.modules.map(module=>sideButton(module.route,module.icon,module.name,
         module.id==="inicio"?home:module.id==="projetos"?projects:module.id==="atendimentos"?attend:route.startsWith("/igreja"))).join("") + '</nav>' +
       '<div class="sidebar-foot"><strong>Conta conectada</strong>'+esc(window.PlatformAuth.profile?.display_name||window.PlatformAuth.user?.email||"Participante")+'<button class="platform-logout" type="button" data-platform-logout>Sair da conta ↪</button><small>Atendimentos: acesso restrito</small></div></aside>' +
-      '<div class="content-shell"><header class="topbar"><div class="crumb">Barquinha / <strong id="platform-crumb">' + esc(crumb) +
+      '<div class="content-shell"><header class="topbar"><details class="mobile-menu"><summary>Menu</summary>' +
+      '<nav class="mobile-menu-links" aria-label="Navegação para celular">' +
+      window.BarquinhaRegistry.modules.map(module=>bottomButton(module.route,module.icon,module.shortName,
+        module.id==="inicio"?home:module.id==="projetos"?projects:module.id==="atendimentos"?attend:route.startsWith("/igreja"))).join("") + '</nav></details><div class="crumb">Barquinha / <strong id="platform-crumb">' + esc(crumb) +
       '</strong></div><div class="top-actions"><span class="top-account">'+esc(window.PlatformAuth.profile?.display_name||window.PlatformAuth.user?.email||"Participante")+'</span><button class="platform-logout-top" type="button" data-platform-logout>Sair</button></div></header>' +
       '<main class="main" id="main-content">' + body +
       '<footer class="footer-note">Plataforma Barquinha • Projetos e Atendimentos em áreas protegidas.</footer></main>' +
       '<section id="project-embed" class="project-embed" hidden><div class="project-embed-head"><div><strong>Projetos Barquinha</strong><small>Gestão integrada de obras</small></div><span class="project-live-mark">Registros reais de Obras</span></div><div id="project-subnav"></div><div class="project-iframe-wrap"><iframe title="Projetos Barquinha" id="projects-frame" loading="eager"></iframe></div></section></div>' +
-      '<nav class="mobile-bottom" aria-label="Navegação para celular">' +
-      window.BarquinhaRegistry.modules.map(module=>bottomButton(module.route,module.icon,module.shortName,
-        module.id==="inicio"?home:module.id==="projetos"?projects:module.id==="atendimentos"?attend:route.startsWith("/igreja"))).join("") + '</nav></div>';
+      '</div>';
   }
   function moduleCard(module){
     const status=module.status==="active"?tag("Em funcionamento","green"):
@@ -457,7 +458,7 @@
     if(logout){window.PlatformAuth?.logout();return;}
     if(window.AttendanceLive?.handleClick(event))return;
     const navigation=event.target.closest("[data-go]");
-    if(navigation){navigate(navigation.getAttribute("data-go"));return;}
+    if(navigation){navigation.closest(".mobile-menu")?.removeAttribute("open");navigate(navigation.getAttribute("data-go"));return;}
     const pTab=event.target.closest("[data-profile-tab]");
     if(pTab){state.profileTab=pTab.getAttribute("data-profile-tab");render();}
   });

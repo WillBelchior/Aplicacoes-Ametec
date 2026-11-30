@@ -176,13 +176,11 @@ small { font-size: 12px; }
 .boot { display: grid; place-content: center; text-align: center; min-height: 100dvh; gap: 8px; }
 .boot-symbol { font-size: 60px; }
 .boot p { color: #667c91; }
-.mobile-bottom { display: none; }
 @media (max-width: 920px) {
   .shell { grid-template-columns: 1fr; }
   .sidebar { display: none; }
   .topbar { padding: 13px 18px; min-height: 61px; }
   .main { padding: 20px 16px 100px; }
-  .mobile-bottom { display: grid; grid-template-columns: repeat(3, 1fr); position: fixed; bottom: 0; left: 0; right: 0; padding: 7px max(10px,env(safe-area-inset-right)) calc(7px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--subtle); z-index: 10; }
   .mobile-nav { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 5px; background: transparent; color: #668099; border-radius: 11px; font-size: 11px; font-weight: 650; }
   .mobile-nav.active { color: var(--royal); background: var(--royal-soft); }
   .mobile-nav span { font-size: 20px; }
@@ -258,7 +256,6 @@ small { font-size: 12px; }
 }
 
 /* Catálogo de módulos expansível e navegação inferior com quatro módulos */
-@media(max-width:920px){.mobile-bottom{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .module-card{display:flex;flex-direction:column;min-height:215px}
 .module-card .actions{margin-top:auto}
 .module-card .card-top{margin-bottom:8px}
@@ -276,4 +273,18 @@ small { font-size: 12px; }
   .intro { margin-bottom: 12px; }
   .grid-2, .grid-3 { gap: 10px; }
   .card { padding: 14px; }
+}
+
+.mobile-menu { display: none; }
+@media screen and (max-width:920px),
+       screen and (orientation:landscape) and (pointer:coarse) and (max-height:540px) {
+  .sidebar { display: none; }
+  .shell, .shell:has(#main-content[data-section="attendance"]) { grid-template-columns: minmax(0,1fr); }
+  .mobile-menu { display: block; position: relative; }
+  .mobile-menu summary { cursor: pointer; padding: 10px; font-weight: 700; color: var(--navy); }
+  .mobile-menu-links { position: absolute; top: 100%; left: 0; z-index: 20; width: 12rem; padding: 5px; background: white; border: 1px solid var(--subtle); border-radius: 10px; box-shadow: 0 6px 16px #18334d26; }
+  .mobile-menu-links .mobile-nav { display: flex; flex-direction: row; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px; font-size: 14px; color: var(--navy); }
+  .topbar { gap: 6px; padding: 4px 8px; min-height: 44px; }
+  .topbar .crumb { flex: 1; }
+  .main, .project-embed { padding-bottom: max(12px,env(safe-area-inset-bottom)); }
 }
