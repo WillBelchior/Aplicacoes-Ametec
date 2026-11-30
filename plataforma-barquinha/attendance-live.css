@@ -645,3 +645,31 @@ button.patient-thumb{cursor:zoom-in}
 .patient-photo-dialog::backdrop{background:rgba(12,24,42,.75)}
 .patient-photo-dialog header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
 .patient-photo-dialog img{display:block;max-width:84vw;max-height:72dvh;object-fit:contain;margin:auto}
+
+@media screen and (max-width: 650px) {
+  #main-content .queue-board-scroll, .patient-guide-columns {
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+  }
+  #main-content .queue-board:not(.single) {
+    width: 100%;
+    gap: 8px;
+    grid-template-columns: repeat(var(--guide-count), min(87%, 22rem));
+  }
+  .patient-guide-columns { grid-auto-columns: min(87%, 22rem); }
+  .queue-guide-column, .patient-guide-columns > * { scroll-snap-align: start; }
+  #main-content .queue-guide-info h3 { font-size: 15px; white-space: normal; overflow-wrap: anywhere; }
+  #main-content:has(.queue-board-scroll) .metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.6rem), 1fr)); }
+  #main-content[data-section="attendance"] :is(.tab, .button), button.patient-thumb { min-height: 44px; }
+  button.patient-thumb { min-width: 44px; }
+  #main-content[data-section="attendance"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    max-width: 100%;
+    font-size: 16px;
+  }
+  .photo-field { flex-wrap: wrap; }
+  .calendar-months { grid-template-columns: minmax(0, 1fr); }
+  #main-content:has(.queue-board-scroll) .metric span { font-size: 12px; }
+  #main-content .queue-guide-body .queue-details strong { font-size: 14px; }
+  #main-content .queue-guide-body .queue-details small { font-size: 12px; }
+  #main-content .queue-guide-header { min-height: 44px; }
+}
