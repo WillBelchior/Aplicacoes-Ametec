@@ -3,7 +3,7 @@
    Dados pessoais ficam no Supabase com RLS; sem localStorage nem dados fictícios. */
 (() => {
   const STATUSES=["Aguardando","Chamado","Em atendimento","Concluído","Não compareceu","Desistente"];
-  const PRIORITIES=["Normal","Idoso","Gestante","Deficiência","Outra"];
+  const PRIORITIES=["Normal","Idoso","Gestante","Deficiência","Acompanhante","Outra"];
   const MODES=[["presencial","Presencial"],["distancia","À distância"],["trabalhador","Trabalhador da casa"]];
   const CLOSED=new Set(["Concluído","Não compareceu","Desistente","Cancelado"]);
   const PHOTO_BUCKET="barquinha-attendance-photos";
@@ -51,6 +51,22 @@
       String(Math.floor((seconds%3600)/60)).padStart(2,"0")+":"+
       String(seconds%60).padStart(2,"0");
   };
+  function visitEnd(v,now){
+    return Math.min(now,...[v.excluded_at,CLOSED.has(v.status)?v.status_changed_at:null,shiftForDay(v.service_date)?.finished_at]
+      .filter(Boolean).map(Date.parse).filter(Number.isFinite));
+  }
+  const elapsed=(v,now=Date.now())=>Math.max(0,(visitEnd(v,now)-Date.parse(v.created_at))/1000);
+  function stages(v){
+    const end=visitEnd(v,Date.now()),totals=new Map();
+    let at=Date.parse(v.created_at),status="Aguardando";
+    const add=until=>{totals.set(status,(totals.get(status)||0)+Math.max(0,(until-at)/1000));at=until;};
+    for(const e of state.events.filter(e=>e.visit_id===v.id).sort((a,b)=>Date.parse(a.changed_at)-Date.parse(b.changed_at))){
+      const next=Date.parse(e.changed_at);if(next<at||next>end)continue;
+      add(next);status=e.next_status;
+    }
+    add(end);
+    return '<details><summary>Tempos por etapa</summary>'+Array.from(totals,([label,time])=>'<div>'+esc(label)+' · '+durationLabel(time)+'</div>').join("")+'</details>';
+  }
   function lastVisitsByPatient(){
     const latest=new Map();
     for(const visit of liveVisits()){
@@ -81,11 +97,28 @@
     return '<option value="">'+placeholder+'</option>'+state.guides.filter(g=>g.ativo||g.id===selected)
       .map(g=>'<option value="'+esc(g.id)+'"'+(g.id===selected?" selected":"")+'>'+esc(g.nome)+'</option>').join("");
   }
-  const priorityOptions=(selected="Normal")=>PRIORITIES.map(p=>'<option value="'+esc(p)+'"'+(p===selected?" selected":"")+'>'+esc(p)+'</option>').join("");
+  const priorityOptions=(selected="Normal")=>PRIORITIES.map(p=>'<option value="'+esc(p)+'"'+(p===priorityKey(selected)?" selected":"")+'>'+(p==="Outra"?"Outros":esc(p))+'</option>').join("");
 
+  const priorityKey=value=>value?.startsWith("Outros:")?"Outra":value;
+  function customPriority(value=""){
+    const active=priorityKey(value)==="Outra";
+    return '<label data-custom-priority'+(active?'':' hidden')+'>Qual a outra prioridade?<input name="custom_priority" maxlength="120" value="'+
+      esc(value?.startsWith("Outros:")?value.slice(7).trim():"")+'"'+(active?' required':' disabled')+'></label>';
+  }
+  function readPriority(data,key){
+    const value=data.get(key);
+    return value==="Outra"?"Outros: "+String(data.get("custom_priority")||"").trim():value;
+  }
+  function updateCustom(select,value){
+    const label=select?.form?.querySelector("[data-custom-priority]");
+    if(!label)return;
+    const field=label.querySelector("input"),active=select.value==="Outra";
+    label.hidden=!active;field.disabled=!active;field.required=active;
+    if(value!==undefined)field.value=value.startsWith("Outros:")?value.slice(7).trim():"";
+  }
   function connect(render,navigate){renderCallback=render;navigateCallback=navigate;}
   function resetFor(userId){
-    state.calendar=[];state.subguides=[];state.calendarYear=Number(currentDay().slice(0,4));state.calendarEditing=false;state.subguideEdit=null;state.revision=null;state.rotation=false;state.teamHistory=[];state.rotationFilters={};state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
+    state.bookings=[];state.calendar=[];state.subguides=[];state.calendarYear=Number(currentDay().slice(0,4));state.calendarEditing=false;state.subguideEdit=null;state.revision=null;state.rotation=false;state.teamHistory=[];state.rotationFilters={};state.userId=userId;state.loaded=false;state.loading=false;state.error="";state.access=null;
     stopWebcam();state.guides=[];state.workers=[];state.staff=[];state.dayTeam=[];state.shiftAudit=[];state.patients=[];state.visits=[];state.events=[];state.audit=[];state.shifts=[];state.closures=[];state.teamDate="";state.staffEditingId=null;state.notice="";state.arrivalSearch="";state.arrivalSelectedId="";state.arrivalMatches=[];state.editId=null;
     photoObserver?.disconnect();photoDialog?.close();
     state.photoUrls.clear();state.photoRequests.clear();state.photoErrors.clear();state.filter="todos";state.search="";state.queueSearch="";state.historyDate="";state.historyGuide="todos";state.historyPatient="";state.historyReportVisible=false;state.historyIncludeExcluded=false;state.guideEditingId=null;state.workerEditingId=null;
@@ -139,15 +172,16 @@
         readAllPages("barquinha_attendance_closures",
           "service_date,closed_at,closed_by","service_date",false),
         readAllPages("barquinha_attendance_calendar","service_date","service_date"),
-        readAllPages("barquinha_attendance_subguides","id,guide_id,nome,especialidade,staff_id","nome")
+        readAllPages("barquinha_attendance_subguides","id,guide_id,nome,especialidade,staff_id","nome"),
+        readAllPages("barquinha_attendance_bookings","id,service_date,patient_id","id")
       ];
       if(state.rotation&&state.currentRoute==="/atendimentos/historico")requests.push(readAllPages("barquinha_attendance_team_history","*","id",false));
       const results=await Promise.all(requests);
       for(const result of results)if(result.error)throw result.error;
       if(auth()?.user?.id!==userId)return;
-      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures,state.calendar,state.subguides]=results.map(r=>r.data||[]);
+      [state.guides,state.staff,state.dayTeam,state.shiftAudit,state.workers,state.patients,state.visits,state.events,state.audit,state.shifts,state.closures,state.calendar,state.subguides,state.bookings]=results.map(r=>r.data||[]);
       state.revision=revision.data?.revision;
-      if(results[13])state.teamHistory=results[13].data||[];
+      if(results[14])state.teamHistory=results[14].data||[];
       state.loaded=true;
     }catch(error){state.error="Falha ao consultar Atendimentos: "+(error.message||error);state.loaded=true;}
     finally{state.loading=false;if(auth()?.user?.id===userId)renderCallback();}
@@ -165,7 +199,7 @@
     if(!user)return "";
     if(state.userId!==user.id)resetFor(user.id);
     if(state.currentRoute!==route){
-      photoDialog?.close();photoObserver?.disconnect();
+      document.querySelector?.(".attendance-arrival-confirm")?.close();photoDialog?.close();photoObserver?.disconnect();
       if(state.currentRoute?.includes("paciente")){stopWebcam();state.webcamBlob=null;}
       if(route!=="/atendimentos/historico")state.rotation=false;
       if(route==="/atendimentos/nova-chegada"){state.arrivalSearch="";state.arrivalSelectedId="";}
@@ -187,7 +221,12 @@
     else if(route==="/atendimentos/autorizacoes")inner=queuePage(); // Rota legada, sem aba de autorizações.
     else if(route==="/atendimentos/expediente"||route==="/atendimentos/historico")inner=shiftPage();
     else inner=queuePage();
-    const previewNotice='<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Por enquanto, não há fluxo de autorizações para chegadas ou modalidades. As chegadas exigem expediente iniciado e não encerrado.</div>';
+    const priorityBanner='<aside class="note" aria-label="Escala de prioridade por Guia"><strong>Escala de prioridade por Guia</strong> · Prioritários › Doadores de sangue › Atendimento geral'+
+      '<details><summary>Ver critérios</summary><p>Têm prioridade pessoas com 60 anos completos ou mais (homens e mulheres), pessoas autistas, pessoas com deficiência, gestantes, lactantes, pessoas com criança de colo, pessoas com obesidade ou mobilidade reduzida.</p>'+
+      '<p>Entre as pessoas idosas, maiores de 80 anos têm preferência especial. A pessoa com criança de colo pode ser pai, mãe ou outro responsável. Acompanhantes e atendentes pessoais são atendidos junto com a pessoa prioritária que auxiliam.</p>'+
+      '<p>O doador apresenta comprovante de doação válido por 120 dias. Se também pertencer ao primeiro grupo, vale a prioridade desse grupo. Em condições equivalentes, siga a ordem de chegada ao mesmo Guia.</p>'+
+      '<p>Suspeita de urgência ou emergência médica exige acolhimento imediato. Em caso de dor forte no peito, dificuldade para respirar, convulsão ou perda de consciência, ligue 192 e siga a orientação da central.</p></details><strong>Emergência médica? SAMU 192.</strong></aside>';
+    const previewNotice=route==="/atendimentos/fila"?priorityBanner:'<div class="note" role="status"><strong>Atendimentos Barquinha.</strong> Fichas por Guia: 01, 02… e prioritárias P01, P02…. Por enquanto, não há fluxo de autorizações para chegadas ou modalidades. As chegadas exigem expediente iniciado e não encerrado.</div>';
     return nav(tabs)+previewNotice+(shiftForDay()?.is_test?alertBox("Expediente de teste em andamento ou encerrado nesta data."):"")+info()+inner;
   }
   function deferred(title,detail){return '<section class="intro"><div class="eyebrow">EM PREPARAÇÃO</div><h1>'+esc(title)+'</h1><p>'+esc(detail)+'</p></section>';}
@@ -225,7 +264,7 @@
         '<label class="triage-route-label">Encaminhar para o Guia'+
         '<select class="queue-inline-status" data-live-route-triage="'+esc(v.id)+'"'+
         (!canWrite()||locked?' disabled':'')+'>'+
-        '<option value="">Selecionar Guia…</option>'+guideOptions+'</select></label></div></div>';
+        '<option value="">Selecionar Guia…</option>'+guideOptions+'</select></label><span title="Tempo desde a chegada" data-live-visit-timer="'+esc(v.id)+'">'+durationLabel(elapsed(v))+'</span></div></div>';
     }).join("");
     const triageColumn=showTriage?'<section class="queue-guide-column queue-triage-column">'+
       '<div class="queue-guide-header"><div class="queue-guide-info"><span class="guide-dot"></span>'+
@@ -253,8 +292,8 @@
           (!canChangeStatus()||locked?' disabled':'')+'>'+
           STATUSES.map(st=>'<option value="'+st+'"'+(v.status===st?' selected':'')+'>'+st+'</option>').join('')+
           (v.status==="Cancelado"?'<option value="Cancelado" selected>Cancelado (histórico)</option>':'')+
-          '</select><span class="attendance-live-duration" data-live-visit-timer="'+esc(v.id)+'">'+
-          durationLabel(durationSeconds(v))+'</span>'+
+          '</select><span class="attendance-live-duration" title="Tempo desde a chegada" data-live-visit-timer="'+esc(v.id)+'">'+
+          durationLabel(elapsed(v))+'</span>'+
           (canWrite()?'<button type="button" class="attendance-visit-edit-inline" data-go="/atendimentos/editar-atendimento/'+
             esc(v.id)+'"'+(locked?' disabled':'')+'>Editar</button>':'')+
           '</div></div>';
@@ -326,7 +365,7 @@
         '<strong>'+fmtDay(lastAttendanceDate(p.id))+'</strong></div>':"")+
       '<label>Telefone<input name="telefone" type="tel" maxlength="40"'+optionValue("telefone",p.telefone)+'></label>'+
       '<label>CPF<input name="cpf" type="text" maxlength="14" inputmode="numeric" autocomplete="off"'+optionValue("cpf",p.cpf)+'></label>'+
-      '<label>Prioridade cadastrada<select name="prioridade_cadastro"><option value="">Automática (idade e histórico)</option>'+priorityOptions(p.prioridade_cadastro||"")+'</select></label>'+
+      '<label>Prioridade cadastrada<select name="prioridade_cadastro"><option value="">Automática (idade e histórico)</option>'+priorityOptions(p.prioridade_cadastro||"")+'</select></label>'+customPriority(p.prioridade_cadastro)+
       '<label>Guia principal <select name="guide_id">'+selectGuide(p.guide_id||"","Selecione o Guia")+'</select></label>'+
       '<label class="patient-address-field">Endereço do paciente'+
       '<textarea name="endereco" id="live-patient-address" maxlength="900" rows="3"'+
@@ -383,6 +422,7 @@
       '<div class="attendance-arrival-suggestions" id="live-arrival-suggestions" role="listbox"'+
       (options.length?'':' hidden')+'>'+options.map(arrivalSuggestItem).join("")+'</div>'+
       '<small>Digite parte do nome ou do CPF, depois selecione a sugestão.</small></label>'+
+      '<div id="arrival-photo">'+arrivalPhoto(person(state.arrivalSelectedId))+'</div>'+
       '<label>Guia / Triagem<select name="guide_id" id="live-arrival-guide">'+
       '<option value="">Triagem — primeiro atendimento sem Guia</option>'+guides+
       '</select><small>É possível alterar o Guia sugerido antes de registrar a chegada.</small></label>'+
@@ -390,7 +430,7 @@
       MODES.map(m=>'<option value="'+m[0]+'">'+m[1]+'</option>').join("")+'</select>'+
       '<small>Presencial, à distância ou trabalhador da casa.</small></label>'+
       '<label>Prioridade *<select name="prioridade" id="live-arrival-priority">'+priorityOptions()+'</select>'+
-      '<small id="live-arrival-age-hint">A prioridade Idoso é sugerida a partir de 60 anos completos, mas pode ser alterada.</small></label>'+
+      '<small id="live-arrival-age-hint">A prioridade Idoso é sugerida a partir de 60 anos completos, mas pode ser alterada.</small></label>'+customPriority()+
       '</div><div class="attendance-form-error" role="alert" hidden></div><div class="patient-form-actions">'+
       '<button class="button ghost" type="button" data-go="/atendimentos/fila">Cancelar</button>'+
       '<button class="button" type="submit"'+(locked||!state.patients.length?' disabled':'')+
@@ -409,7 +449,7 @@
       '<option value="'+m[0]+'"'+(v.modalidade===m[0]?' selected':'')+'>'+m[1]+'</option>').join("");
     return '<button type="button" class="breadcrumb" data-go="/atendimentos/paciente/'+
       esc(v.patient_id)+'/'+esc(v.id)+'">← Voltar à ficha</button>'+
-      title("Editar registro de atendimento","Corrija o paciente, Guia, modalidade, prioridade ou situação. A ordem original de chegada é preservada.")+
+      title("Editar registro de atendimento","Corrija o paciente, Guia, modalidade, prioridade ou situação. A Ordem Global de Chegada é preservada.")+
       (editable?'':'<div class="note warn">Atendimento anterior, encerrado ou excluído: alterações bloqueadas para proteger o histórico.</div>')+
       '<form id="live-visit-edit-form" data-visit-id="'+esc(v.id)+'" class="panel attendance-form">'+
       '<div class="patient-fields">'+
@@ -418,13 +458,13 @@
       '<option value="">Triagem — sem Guia</option>'+guides+'</select></label>'+
       '<label>Modalidade<select name="modalidade" required'+(editable?'':' disabled')+'>'+options+'</select></label>'+
       '<label>Prioridade<select name="prioridade" required'+(editable?'':' disabled')+'>'+
-      priorityOptions(v.prioridade)+'</select></label>'+
+      priorityOptions(v.prioridade)+'</select></label>'+customPriority(v.prioridade)+
       '<label>Situação<select name="status" required'+(editable?'':' disabled')+'>'+
       STATUSES.map(x=>'<option value="'+x+'"'+(x===v.status?' selected':'')+'>'+x+'</option>').join("")+
       '</select></label>'+
       '<label>Ficha existente<output>'+officialTicket(v)+'</output></label>'+
-      '<label>Ordem original de chegada<output>'+esc(v.ordem)+'</output></label>'+
-      '<label>Tempo de atendimento<output>'+durationLabel(durationSeconds(v))+'</output></label>'+
+      '<label>Ordem Global de Chegada<output>'+esc(v.ordem)+'</output></label>'+
+      '<label>Tempo de atendimento desde a chegada<output>'+durationLabel(elapsed(v))+'</output></label>'+stages(v)+
       '</div><div class="attendance-form-error" role="alert" hidden></div>'+
       '<div class="patient-form-actions"><button type="button" class="button ghost" data-go="/atendimentos/paciente/'+
       esc(v.patient_id)+'/'+esc(v.id)+'">Voltar</button>'+
@@ -610,7 +650,7 @@
     const current=selected?'<div class="attendance-current"><div class="guide-highlight"><i style="background:'+esc(guide(selected.guide_id)?.cor||"#b58b45")+'"></i>'+
       '<div><strong>Atendimento selecionado · '+esc(guide(selected.guide_id)?.nome?"Guia "+guide(selected.guide_id).nome:"Triagem — aguardando Guia")+'</strong>'+
       '<div class="muted">Ficha '+officialTicket(selected)+' · Chegada '+selected.ordem+' · '+fmtDay(selected.service_date)+' · '+esc(selected.prioridade)+'</div></div></div>'+
-      (selected.guide_id?'<div class="attendance-status-control"><label>Situação do atendimento <select data-live-status="'+esc(selected.id)+'">'+STATUSES.map(st=>
+      stages(selected)+(selected.guide_id?'<div class="attendance-status-control"><label>Situação do atendimento <select data-live-status="'+esc(selected.id)+'">'+STATUSES.map(st=>
       '<option value="'+esc(st)+'"'+(selected.status===st?" selected":"")+'>'+esc(st)+'</option>').join("")+'</select></label>'+
       pill(selected.status)+'</div>':
         '<div class="note">Paciente na Triagem. Selecione um Guia pela Fila Geral para emitir sua ficha.</div>')+
@@ -725,39 +765,25 @@
       [["from","De"],["to","Até"]].map(([key,label])=>'<label>'+label+'<input type="date" data-rotation-filter="'+key+'" value="'+esc(f[key]||"")+'"></label>').join("");
     const matches=e=>(!f.staff||e.staff_id===f.staff)&&(!f.role||e.funcao===f.role)&&(!f.guide||e.guide_id===f.guide)&&
       (!f.from||e.service_date>=f.from)&&(!f.to||e.service_date<=f.to);
-    const periods=new Map(),removed=new Map(),days=new Map(),lines=[];
-    for(const sh of state.shifts){
-      const windows=[{start:sh.started_at,end:null}];
-      periods.set(sh.service_date,windows);
-    }
+    const current=new Map(),lines=[];
     for(const e of events){
-      if(e.action==="Retirada")removed.set(e.entry_id,e.changed_at);
-      const windows=periods.get(e.service_date);
-      if(e.funcao!=="expediente"||!windows)continue;
-      const last=windows.at(-1);
-      if(e.action==="Término")last.end=e.changed_at;
-      if(e.action==="Início"&&last.end)windows.push({start:e.changed_at,end:null});
-    }
-    for(const sh of state.shifts)if(sh.finished_at)periods.get(sh.service_date).at(-1).end=sh.finished_at;
-    for(const e of events.filter(matches)){
-      if(!e.staff_id||!e.entry_id||e.action==="Retirada")continue;
-      for(const period of periods.get(e.service_date)||[]){
-        const start=Math.max(Date.parse(e.changed_at),Date.parse(period.start));
-        const end=Math.min(Date.parse(removed.get(e.entry_id)||"")||Infinity,Date.parse(period.end||"")||Infinity);
-        if(start>=Math.min(end,Date.now()))continue;
-        if(!days.has(e.staff_id))days.set(e.staff_id,new Set());
-        days.get(e.staff_id).add(e.service_date);lines.push({e,start,end});
+      if(!e.staff_id)continue;
+      const key=[e.staff_id,e.funcao,e.guide_id||""].join("/");
+      if(["Retirada","Vínculo encerrado"].includes(e.action)){
+        if(current.has(key)){current.get(key).end=e.service_date;current.delete(key);}
+      }else if(!current.has(key)&&["Inclusão","Escala anterior","Vínculo definido"].includes(e.action)){
+        const period={e,end:null};current.set(key,period);lines.push(period);
       }
     }
     const roleName=r=>TEAM_ROLES.find(x=>x[0]===r)?.[1]||(r==="chefe_conga"?"Chefe de Congá":r);
     const table=(headers,rows)=>'<div class="attendance-history-results"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join("")+
       '</tr></thead><tbody>'+(rows.map(cells=>'<tr>'+cells.map(v=>'<td>'+esc(v)+'</td>').join("")+'</tr>').join("")||
       '<tr><td colspan="'+headers.length+'">Nenhum registro para os filtros.</td></tr>')+'</tbody></table></div>';
-    return title("Rodízio de Trabalhadores","Consulte as escalas registradas e o tempo escalado durante os expedientes abertos.")+
+    return title("Rodízio de Trabalhadores","Cada vínculo começa na data da troca e termina quando o trabalhador é retirado daquela função.")+
       '<div class="attendance-history-filters">'+filters+'</div>'+
-      table(["Trabalhador","Data","Função","Guia","Início","Término","Tempo","Dias de atuação"],
-        lines.reverse().map(({e,start,end})=>[e.staff_name,fmtDay(e.service_date),roleName(e.funcao),e.guide_name||"—",
-          fmtTime(start),Number.isFinite(end)?fmtTime(end):"Em andamento",durationLabel((Math.min(Date.now(),end)-start)/1000),days.get(e.staff_id).size]))+
+      table(["Trabalhador","Função","Guia","Data da troca","Encerramento"],
+        lines.reverse().filter(({e,end})=>matches({...e,service_date:f.from&&e.service_date<f.from&&(!end||end>=f.from)?f.from:e.service_date}))
+          .map(({e,end})=>[e.staff_name,roleName(e.funcao),e.guide_name||"—",fmtDay(e.service_date),end?fmtDay(end):"Em andamento"]))+
       '<h3>Histórico das alterações</h3>'+table(["Alteração","Data do expediente","Trabalhador","Função","Guia","Responsável","Horário"],
         events.filter(e=>e.funcao!=="expediente"&&matches(e)).reverse().map(e=>[e.action,fmtDay(e.service_date),e.staff_name||"—",roleName(e.funcao),e.guide_name||"—",e.actor_name||e.actor_id||"Não registrado",fmtTime(e.changed_at)]));
   }
@@ -792,13 +818,54 @@
     try{
       const table=client().from("barquinha_attendance_calendar");
       const remove=state.calendar.some(row=>row.service_date===day);
+      if(remove&&state.bookings.some(b=>b.service_date===day)&&!confirm("Retirar a data do calendário e cancelar os agendamentos desse dia?"))return;
       const result=remove?await table.delete().eq("service_date",day):await table.insert({service_date:day});
       if(result.error&&!(result.error.code==="23505"&&!remove))throw result.error;
       state.calendar=state.calendar.filter(r=>r.service_date!==day);
-      if(!remove)state.calendar.push({service_date:day});
+      if(!remove)state.calendar.push({service_date:day});else state.bookings=state.bookings.filter(b=>b.service_date!==day);
       renderCallback();
     }catch(e){state.error="Falha ao salvar o calendário: "+e.message;renderCallback();}
     finally{state.busy=false;}
+  }
+  function dayManagement(){
+    const day=state.historyDate;if(!day)return "";
+    const scheduled=state.calendar.some(r=>r.service_date===day),rows=state.bookings.filter(b=>b.service_date===day);
+    const editable=scheduled&&day>=currentDay()&&canWrite();
+    const agenda=scheduled?'<section class="panel"><h3>Agendamentos · '+fmtDay(day)+'</h3>'+
+      (rows.map(b=>'<p>'+esc(person(b.patient_id)?.nome||"Paciente")+
+        (liveVisits().some(v=>v.patient_id===b.patient_id&&v.service_date===day)?' · Chegada registrada':' · Agendado')+
+        (editable?' <button type="button" class="button ghost" data-cancel-booking="'+esc(b.id)+'">Cancelar agendamento</button>':'')+'</p>').join("")||'<p>Nenhum paciente agendado.</p>')+
+      (editable?'<form id="booking-form"><label>Paciente<select name="patient_id" required><option value="">Selecione</option>'+
+        state.patients.filter(p=>!rows.some(b=>b.patient_id===p.id)).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>').join("")+
+        '</select></label> <button class="button">Agendar paciente</button></form>':'')+'</section>':'';
+    return agenda+(canManualExclude()?'<div class="attendance-history-actions">'+
+      (shiftForDay(day)?.finished_at?'<button class="button danger" data-cleanup="arquivar">Excluir dia de atendimento</button>':'')+
+      '<button class="button ghost" data-cleanup="apagar">Apagar definitivamente atendimentos excluídos</button></div>':'');
+  }
+  async function changeBooking(patientId,id){
+    if(state.busy||!canWrite())return;
+    if(id&&!confirm("Cancelar o agendamento selecionado?"))return;
+    state.busy=true;
+    try{
+      const table=client().from("barquinha_attendance_bookings");
+      const {error}=id?await table.delete().eq("id",id):await table.insert({patient_id:patientId,service_date:state.historyDate});
+      if(error)throw error;
+      state.notice=id?"Agendamento cancelado.":"Paciente agendado.";await load();
+    }catch(e){state.error=e.message;renderCallback();}finally{state.busy=false;}
+  }
+  async function cleanupDay(operation){
+    if(state.busy||!canManualExclude())return;
+    const day=state.historyDate;
+    const remove=operation==="arquivar"&&state.calendar.some(r=>r.service_date===day)&&confirm("Retirar também a data programada e seus agendamentos do calendário?");
+    const action=operation==="arquivar"?"Excluir o expediente e seus atendimentos":"Apagar definitivamente os atendimentos já excluídos";
+    if(prompt(action+" de "+fmtDay(day)+". Digite "+day+" para confirmar.")!==day)return;
+    const reason=prompt("Informe o motivo (5 a 300 caracteres).");if(!reason)return;
+    state.busy=true;
+    try{
+      const {data,error}=await client().rpc("barquinha_attendance_cleanup",{p_day:day,p_operation:operation,p_confirmation:day,p_reason:reason,p_remove_calendar:remove});
+      if(error)throw error;
+      state.notice="Operação concluída. Atendimentos afetados: "+data;await load();
+    }catch(e){state.error=e.message;renderCallback();}finally{state.busy=false;}
   }
   function shiftPage(){
     const today=currentDay(),closed=state.closures.find(c=>c.service_date===today)||
@@ -875,7 +942,7 @@
       (activeVisits.length?'':' disabled')+'>Exportar Excel (.xlsx)</button>'+
       (reportRows.length?'<button type="button" class="button" data-live-print>Imprimir ou salvar em PDF</button>':'')+
       '</div>';
-    return tabs+header+annualCalendar()+closing+(closed&&canReopenShift()?'<button class="button secondary" data-live-reopen-day>Reabrir expediente de hoje</button>':'')+filters+(canManualExclude()&&state.shifts.some(sh=>sh.is_test!==false&&sh.finished_at&&sh.service_date===state.historyDate)?'<button class="button danger" data-live-archive>Excluir expediente de teste selecionado</button>':'')+summary+results+actions+
+    return tabs+header+annualCalendar()+dayManagement()+closing+(closed&&canReopenShift()?'<button class="button secondary" data-live-reopen-day>Reabrir expediente de hoje</button>':'')+filters+(canManualExclude()&&state.shifts.some(sh=>sh.is_test!==false&&sh.finished_at&&sh.service_date===state.historyDate)?'<button class="button danger" data-live-archive>Excluir expediente de teste selecionado</button>':'')+summary+results+actions+
       (reportRows.length?reportTable(reportRows,{official,caption:preview?caption:"Encerramento do dia"}):'');
   }
   async function archiveTestDay(){
@@ -935,7 +1002,7 @@
     const now=Date.now();
     document.querySelectorAll("[data-live-visit-timer]").forEach(node=>{
       const visit=state.visits.find(v=>v.id===node.dataset.liveVisitTimer);
-      if(visit)node.textContent=durationLabel(durationSeconds(visit,now));
+      if(visit)node.textContent=durationLabel(elapsed(visit,now));
     });
     document.querySelectorAll("[data-live-shift-timer]").forEach(node=>{
       const start=Date.parse(node.dataset.liveShiftTimer);
@@ -1126,7 +1193,7 @@
       (nascimento&&normalize(p.nome)===normalize(nome)&&p.nascimento===nascimento)));
     if(exists)return fail(form,"Possível duplicidade: "+exists.nome+". Consulte a ficha antes de continuar.");
     const payload={nome,nascimento:nascimento||null,telefone:telefone||null,cpf:cpf||null,
-      cadastro_modalidade:mode,endereco:endereco||null,guide_id,prioridade_cadastro:data.get("prioridade_cadastro")||null};
+      cadastro_modalidade:mode,endereco:endereco||null,guide_id,prioridade_cadastro:readPriority(data,"prioridade_cadastro")||null};
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
       const file=data.get("foto"),blob=state.webcamBlob||(file?.size?await imageBlob(file):null);
@@ -1336,15 +1403,30 @@
     }catch(e){fail(form,"Não foi possível salvar o trabalhador: "+(e.message||e));}
     finally{state.busy=false;}
   }
+  function confirmArrival(form,patient,guideId,mode,priority){
+    const dialog=document.createElement("dialog");
+    dialog.className="panel attendance-arrival-confirm";
+    dialog.setAttribute("aria-label","Confirmar chegada");
+    dialog.innerHTML='<h2>Confirmar chegada</h2>'+patientThumbnail(patient)+'<p><strong>'+esc(patient.nome)+'</strong></p><p>'+
+      esc(guideId?"Guia "+guide(guideId).nome:"Triagem")+' · '+esc(MODES.find(m=>m[0]===mode)[1])+'</p><p>Prioridade: '+esc(priority)+
+      '</p><form method="dialog"><button class="button ghost" value="corrigir" autofocus>Corrigir</button> <button class="button" value="confirmar">Confirmar chegada</button></form>';
+    document.body.append(dialog);
+    const photo=dialog.querySelector("[data-patient-photo]");
+    if(photo)void showThumbnail(photo);
+    return new Promise(resolve=>{
+      dialog.addEventListener("close",()=>{dialog.remove();resolve(form.isConnected&&dialog.returnValue==="confirmar");},{once:true});
+      dialog.showModal();
+    });
+  }
   async function arrivalSubmit(form){
     if(state.busy||!canWrite())return;
     const data=new FormData(form);
     const patient=person(String(data.get("patient_id")||""));
     const guideId=String(data.get("guide_id")||""),
       modalidade=String(data.get("modalidade")||"presencial"),
-      prioridade=String(data.get("prioridade")||"Normal");
+      prioridade=String(readPriority(data,"prioridade")||"Normal");
     if(!patient)return fail(form,"Selecione um paciente válido na lista de sugestões pelo nome.");
-    if(!PRIORITIES.includes(prioridade)||guideId&&(!guide(guideId)||!guide(guideId).ativo))
+    if(!PRIORITIES.includes(priorityKey(prioridade))||guideId&&(!guide(guideId)||!guide(guideId).ativo))
       return fail(form,"Selecione um Guia ativo ou a Triagem e informe a prioridade.");
     if(!guideId&&state.visits.some(v=>v.patient_id===patient.id))
       return fail(form,"Triagem somente na primeira visita. Para atendimentos posteriores, selecione um Guia.");
@@ -1354,11 +1436,12 @@
     const priority=agePriority(patient.nascimento)&&prioridade==="Normal"?"Idoso":prioridade;
     const submit=form.querySelector('[type="submit"]');state.busy=true;if(submit)submit.disabled=true;
     try{
+      if(!await confirmArrival(form,patient,guideId,modalidade,priority))return;
       const {data:saved,error}=await client().from("barquinha_attendance_visits")
         .insert({patient_id:patient.id,guide_id:guideId||null,modalidade,prioridade:priority})
         .select("id,ordem,ficha_tipo,ficha_numero,guia_nome_registro,patient_id,guide_id,service_date,modalidade,prioridade,status,created_at,status_changed_at,atendimento_iniciado_em,atendimento_finalizado_em,timer_started_at,atendimento_segundos,excluded_at,excluded_by,exclusion_reason").single();
       if(error)throw error;
-      state.visits.unshift(saved);
+      state.visits.unshift(saved);if(guideId&&!patient.guide_id)patient.guide_id=guideId;
       state.notice=guideId?"Chegada registrada. Ficha "+officialTicket(saved)+" do Guia "+
         (guide(guideId)?.nome||"")+" (chegada "+saved.ordem+").":
         "Chegada registrada na Triagem (ordem de chegada "+saved.ordem+
@@ -1368,8 +1451,7 @@
     finally{state.busy=false;if(submit?.isConnected)submit.disabled=false;}
   }
   async function reloadEvents(){
-    const {data,error}=await client().from("barquinha_attendance_events")
-      .select("id,visit_id,previous_status,next_status,changed_at").order("changed_at",{ascending:false}).limit(5000);
+    const {data,error}=await readAllPages("barquinha_attendance_events","id,visit_id,previous_status,next_status,changed_at","changed_at",false);
     if(!error)state.events=data||[];
   }
   async function saveVisitEdit(form){
@@ -1382,7 +1464,7 @@
       p_patient_id:String(data.get("patient_id")||""),
       p_guide_id:String(data.get("guide_id")||"")||null,
       p_modalidade:String(data.get("modalidade")||""),
-      p_prioridade:String(data.get("prioridade")||""),
+      p_prioridade:String(readPriority(data,"prioridade")||""),
       p_status:String(data.get("status")||"")
     };
     if(!person(payload.p_patient_id)||!MODES.some(m=>m[0]===payload.p_modalidade))
@@ -1448,12 +1530,18 @@
     }catch(e){select.value=before;state.error="Não foi possível alterar a situação: "+(e.message||e);renderCallback();}
     finally{state.busy=false;if(select.isConnected)select.disabled=false;}
   }
+  function arrivalPhoto(p){
+    if(!p)return "";
+    return patientThumbnail(p)+(p.foto_path?"":' <button type="button" class="button ghost" data-go="/atendimentos/editar-paciente/'+esc(p.id)+'">Adicionar foto no cadastro</button>');
+  }
   function syncArrivalPatient(){
     const input=document?.getElementById?.("live-arrival-patient-search");
     const hidden=document?.getElementById?.("live-arrival-selected-id");
     const results=document?.getElementById?.("live-arrival-suggestions");
     if(!input)return;
     const selected=person(state.arrivalSelectedId);
+    const photo=document.getElementById?.("arrival-photo");
+    if(photo){photo.innerHTML=arrivalPhoto(selected);const button=photo.querySelector("button[data-patient-photo]");if(button)void showThumbnail(button);}
     const candidates=selected?[]:searchArrivalPatients(input.value);
     if(results){
       results.innerHTML=candidates.map(arrivalSuggestItem).join("");
@@ -1467,7 +1555,7 @@
     if(selected){
       const last=lastVisitsByPatient().get(selected.id);
       if(guideSelect)guideSelect.value=suggestedGuide(selected,last);
-      if(priority)priority.value=patientPriority(selected,last);
+      if(priority){const value=patientPriority(selected,last);priority.value=priorityKey(value);updateCustom(priority,value);}
       if(hint)hint.textContent="Classificação sugerida: "+patientPriority(selected,last)+". Ajuste se necessário.";
     }else if(hint)hint.textContent="Selecione uma sugestão para preencher automaticamente Guia e prioridade.";
   }
@@ -1516,6 +1604,10 @@
   }
   function handleClick(event){
     const match=selector=>event.target?.closest?.(selector);
+    const cleanup=match("[data-cleanup]");
+    if(cleanup){void cleanupDay(cleanup.dataset.cleanup);return true;}
+    const cancel=match("[data-cancel-booking]");
+    if(cancel){void changeBooking(null,cancel.dataset.cancelBooking);return true;}
     const thumbnail=match("[data-patient-photo]");
     if(thumbnail){event.preventDefault();void zoomPhoto(thumbnail.dataset.patientPhoto);return true;}
     const sub=match("[data-edit-subguide]");
@@ -1582,6 +1674,7 @@
   }
   function handleSubmit(event){
     const form=event.target;
+    if(form?.id==="booking-form"){event.preventDefault();void changeBooking(new FormData(form).get("patient_id"),null);return true;}
     if(form?.dataset?.subguideParent){event.preventDefault();void saveSubguide(form);return true;}
     if(form?.id==="live-patient-form"){event.preventDefault();void patientSubmit(form);return true;}
     if(form?.id==="live-guide-form"){event.preventDefault();void guideSubmit(form);return true;}
@@ -1594,6 +1687,7 @@
   }
   function handleChange(event){
     const target=event.target;
+    if(["prioridade","prioridade_cadastro"].includes(target?.name)){updateCustom(target);return true;}
     if(target?.dataset?.rotationFilter){state.rotationFilters[target.dataset.rotationFilter]=target.value;renderCallback();return true;}
     if(target?.id==="live-guide-filter"){state.filter=target.value;renderCallback();return true;}
     if(target?.id==="live-team-date"){state.teamDate=target.value||currentDay();renderCallback();return true;}
@@ -1625,7 +1719,7 @@
       const guideEl=document?.getElementById?.("live-arrival-guide");
       const priorityEl=document?.getElementById?.("live-arrival-priority");
       if(guideEl)guideEl.value="";
-      if(priorityEl)priorityEl.value="Normal";
+      if(priorityEl){priorityEl.value="Normal";updateCustom(priorityEl,"Normal");}
       syncArrivalPatient();return true;
     }
     if(t?.id==="live-queue-search"){

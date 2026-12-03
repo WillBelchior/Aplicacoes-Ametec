@@ -3,6 +3,7 @@ name: Testes Atendimentos Barquinha
 on:
   push:
     branches:
+      - feature/barquinha-atendimentos-pacote-06
       - feature/barquinha-fila-fichas-e-cadastro-remoto
       - feature/barquinha-atendimentos-pacote-2-20261122
       - feature/barquinha-atendimentos-pacote-03-equipes-20261129
@@ -30,3 +31,8 @@ jobs:
         run: node --test plataforma-barquinha/tests/*.test.mjs
       - name: Build isolada da Plataforma
         run: node plataforma-barquinha/build.mjs
+      - name: Testes de banco em instância isolada
+        working-directory: plataforma-barquinha/tests/database
+        run: |
+          npm ci
+          node pacote04.mjs

@@ -248,7 +248,7 @@ test("Rodízio exibe atribuições históricas, horários, autor e filtros",asyn
  win.AttendanceLive.handleClick({target:{closest(q){return q==="[data-live-history-view]"?{dataset:{liveHistoryView:"rotation"}}:null;}}});
  for(let i=0;i<64;i++)await Promise.resolve();
  const page=win.AttendanceLive.page("/atendimentos/historico","");
- for(const text of ["Nome histórico","Guia da época","Operador fictício","Dias de atuação","Horário"])assert.ok(page.includes(text),text);
+ for(const text of ["Nome histórico","Guia da época","Operador fictício","Data da troca","Encerramento","Em andamento","Horário"])assert.ok(page.includes(text),text);
  for(const key of ["guide","staff","role","from","to"])assert.ok(page.includes('data-rotation-filter="'+key+'"'));
  win.AttendanceLive.handleChange({target:{dataset:{rotationFilter:"role"},value:"aparelho"}});
  assert.doesNotMatch(win.AttendanceLive.page("/atendimentos/historico",""),/Nome histórico/);

@@ -685,3 +685,8 @@ button.patient-thumb{cursor:zoom-in}
   .calendar-months { grid-template-columns: repeat(auto-fit,minmax(14rem,1fr)); }
   #projects-frame { min-height: 65dvh; }
 }
+
+[data-custom-priority][hidden]{display:none}
+dialog.attendance-arrival-confirm{margin:auto;width:min(26rem,90vw);max-height:90dvh;overflow:auto;color:inherit;background:white}
+.attendance-arrival-confirm::backdrop{background:rgba(17,39,67,.48)}
+.attendance-arrival-confirm .patient-thumb{width:5rem;height:5rem}
