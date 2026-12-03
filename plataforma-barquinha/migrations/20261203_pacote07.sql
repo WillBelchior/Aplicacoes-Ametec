@@ -1,17 +1,16 @@
 -- Conservar os identificadores usados nas escalas e nos vínculos com Guias.
 alter table public.barquinha_attendance_staff drop constraint attendance_staff_one_source;
 lock table public.barquinha_attendance_staff in share row exclusive mode;
-alter table public.barquinha_attendance_patients disable trigger attendance_register_patient_staff;
 do $$
 declare w record; p uuid;
 begin
  for w in select * from public.barquinha_attendance_staff where patient_id is null loop
   insert into public.barquinha_attendance_patients(nome,cadastro_modalidade,created_by,created_at)
-   values(w.nome,'trabalhador',coalesce(w.created_by,w.member_user_id),w.created_at) returning id into p;
+   values(w.nome,'presencial',coalesce(w.created_by,w.member_user_id),w.created_at) returning id into p;
   update public.barquinha_attendance_staff set patient_id=p where id=w.id;
+  update public.barquinha_attendance_patients set cadastro_modalidade='trabalhador' where id=p;
  end loop;
 end $$;
-alter table public.barquinha_attendance_patients enable trigger attendance_register_patient_staff;
 alter table public.barquinha_attendance_guides add column funcao_vinculo text not null default 'chefe_conga'
  check(funcao_vinculo in ('chefe_conga','doutrinador','assistente','aparelho','recepcionista','auxiliar_recepcao','auxiliar_cromoterapia'));
 grant insert(funcao_vinculo),update(funcao_vinculo) on public.barquinha_attendance_guides to authenticated;
