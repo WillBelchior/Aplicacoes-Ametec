@@ -695,7 +695,23 @@ dialog.attendance-arrival-confirm{margin:auto;width:min(26rem,90vw);max-height:9
   position: relative;
   border-inline-start: 0;
   padding-inline-start: 7px;
-  background-color: #fffaf0;
+  background-color: #e4c369;
+  background-image:
+    repeating-linear-gradient(0deg, transparent 0 2px, rgb(94 66 12 / 4%) 2px 3px, rgb(255 252 222 / 8%) 3px 4px),
+    linear-gradient(112deg, #dcba60 0%, #e9cd7b 29%, #f3df9b 44%, #e5c56f 65%, #dfbd64 100%);
+  box-shadow: inset 0 1px 0 rgb(255 248 211 / 70%);
+}
+#main-content .queue-house-worker .queue-details strong,
+#main-content .queue-house-worker .queue-details small,
+#main-content .queue-house-worker .queue-priority-flag:not(.is-priority),
+#main-content .queue-house-worker .attendance-live-duration {
+  color: #382c19;
+}
+#main-content .queue-house-worker.queue-card-priority .queue-details small {
+  color: #751919;
+}
+#main-content .queue-house-worker .queue-status-line {
+  border-top-color: rgb(102 73 17 / 27%);
 }
 #main-content .queue-house-worker::before {
   content: "";
