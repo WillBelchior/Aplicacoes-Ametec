@@ -489,14 +489,14 @@
   function subguideSection(g){
     const rows=state.subguides.filter(s=>s.guide_id===g.id);
     const editing=rows.find(s=>s.id===state.subguideEdit);
-    return '<details'+(editing?' open':'')+'><summary>Subguias ('+rows.length+')</summary>'+
+    return '<details'+(editing?' open':'')+'><summary>Demais Trabalhadores ('+rows.length+')</summary>'+
       rows.map(s=>'<p><strong>'+esc(s.nome)+'</strong>'+ (s.especialidade?' · '+esc(s.especialidade):'')+
         ' · Recebido por '+esc(staffMember(s.staff_id)?.nome)+(canWrite()?' <button class="button ghost" data-edit-subguide="'+esc(s.id)+'">Editar</button>':'')+'</p>').join("")+
       (canWrite()?'<form data-subguide-parent="'+esc(g.id)+'" data-id="'+esc(editing?.id)+'" class="attendance-form">'+
-        '<label>Nome do Subguia<input required minlength="2" maxlength="120" name="nome" value="'+esc(editing?.nome)+'"></label>'+
+        '<label>Nome do Trabalhador<input required minlength="2" maxlength="120" name="nome" value="'+esc(editing?.nome)+'"></label>'+
         '<label>Especialidade (opcional)<input maxlength="180" name="especialidade" value="'+esc(editing?.especialidade)+'"></label>'+
-        '<label>Trabalhador que recebe o Subguia<select required name="staff_id"><option value="">Selecione</option>'+
-        staffOptions(editing?.staff_id||g.chefe_conga_staff_id)+'</select></label><button class="button">'+(editing?'Salvar alterações':'Cadastrar Subguia')+
+        '<label>Trabalhador responsável pela recepção<select required name="staff_id"><option value="">Selecione</option>'+
+        staffOptions(editing?.staff_id||g.chefe_conga_staff_id)+'</select></label><button class="button">'+(editing?'Salvar alterações':'Cadastrar Trabalhador')+
         '</button><div class="attendance-form-error" role="alert" hidden></div></form>':'')+'</details>';
   }
   async function saveSubguide(form){
@@ -510,8 +510,8 @@
       const result=id?await table.update(values).eq("id",id).select("id").single():
         await table.insert({...values,guide_id:form.dataset.subguideParent});
       if(result.error)throw result.error;
-      state.subguideEdit=null;state.notice="Subguia salvo.";refresh();
-    }catch(e){fail(form,e.code==="23505"?"Subguia já cadastrado para este Guia.":e.message);}
+      state.subguideEdit=null;state.notice="Trabalhador salvo.";refresh();
+    }catch(e){fail(form,e.code==="23505"?"Trabalhador já cadastrado para este Guia.":e.message);}
     finally{state.busy=false;}
   }
   function teamPage(){
