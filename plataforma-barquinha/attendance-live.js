@@ -498,14 +498,12 @@
       '<button class="tab '+(state.patientTab===key?'active':'')+'" data-patient-tab="'+key+'">'+label+'</button>').join("")+'</nav>';
     const results=list.filter(p=>String(p.nome||"").toLocaleLowerCase("pt-BR").includes(state.search.toLocaleLowerCase("pt-BR")));
     const latest=lastVisitsByPatient(),groups=new Map();
-    const identifiers=new Map(state.staff.map(w=>[w.patient_id,w]));
     for(const p of results){
       const last=latest.get(p.id),group=p.guide_id||last?.guide_id||"";
       if(!groups.has(group))groups.set(group,[]);
-      groups.get(group).push('<div class="patient-photo-row">'+patientThumbnail(p)+'<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
+      groups.get(group).push('<div class="patient-photo-row'+(workers?' house-worker-row':'')+'">'+patientThumbnail(p)+'<button type="button" class="list-item attendance-patient-row" data-go="/atendimentos/paciente/'+esc(p.id)+'"><div><strong>'+esc(p.nome)+'</strong><small>'+
         (last?'Último atendimento: '+fmtDay(last.service_date)+' · '+esc(guideNameAtVisit(last)):'Sem atendimento registrado')+
-        '</small><small>Prioridade: '+esc(patientPriority(p,last))+'</small></div></button>'+
-        (workers&&identifiers.has(p.id)&&canWrite()?'<button class="button ghost" type="button" data-worker-active="'+esc(identifiers.get(p.id).id)+'">'+(identifiers.get(p.id).ativo?'Desativar na escala':'Reativar na escala')+'</button>':'')+'</div>');
+        '</small><small>Prioridade: '+esc(patientPriority(p,last))+'</small></div></button></div>');
     }
     const columns=[...state.guides.map(g=>g.id),""].filter(id=>groups.has(id)).map(id=>
       '<section class="panel"><h3>'+esc(guide(id)?.nome||"Sem Guia definido")+'</h3>'+groups.get(id).join("")+'</section>');
@@ -1225,16 +1223,6 @@
         "Não foi possível salvar o cadastro: "+(e.message||e));
     }finally{state.busy=false;if(submit?.isConnected)submit.disabled=false;}
   }
-  async function changeAvailability(id){
-    const worker=staffMember(id);
-    if(!canWrite()||!worker||state.busy)return;
-    state.busy=true;
-    try{
-      const {error}=await client().from("barquinha_attendance_staff").update({ativo:!worker.ativo}).eq("id",id).eq("ativo",worker.ativo);
-      if(error)throw error;
-      await load();
-    }catch(e){state.error=e.message;renderCallback();}finally{state.busy=false;}
-  }
   async function saveStaff(form){
     if(!canEditTeam()||state.busy)return;
     const values=new FormData(form);
@@ -1637,8 +1625,6 @@
     if(cleanup){void cleanupDay(cleanup.dataset.cleanup);return true;}
     const cancel=match("[data-cancel-booking]");
     if(cancel){void cancelBooking(cancel.dataset.cancelBooking);return true;}
-    const availability=match("[data-worker-active]");
-    if(availability){void changeAvailability(availability.dataset.workerActive);return true;}
     const patientTab=match("[data-patient-tab]");
     if(patientTab){state.patientTab=patientTab.dataset.patientTab;state.search="";renderCallback();return true;}
     const worker=match("[data-pick-house]");
