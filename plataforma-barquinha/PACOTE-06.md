@@ -25,3 +25,5 @@ Referências: [Lei 10.048/2000](https://www.planalto.gov.br/ccivil_03/leis/l1004
 ## Nomenclatura da aba Guias
 
 Usar “Demais Trabalhadores” no título da seção e “Trabalhador” nos campos, botões e mensagens antes identificados como “Subguia”. Preservar os cadastros e vínculos existentes.
+
+O Trabalhador vinculado ao Guia pertence à seção Demais Trabalhadores. O Trabalhador da Casa que o recebe é selecionado no cadastro próprio de Trabalhadores da Casa. Manter as duas identidades e seus cadastros distintos.
