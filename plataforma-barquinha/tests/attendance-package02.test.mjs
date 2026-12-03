@@ -161,3 +161,21 @@ test("Exportador produz ZIP XLSX com worksheet XML seguro",async()=>{
  assert.match(sheet,/<c r="C2"><v>1<\/v><\/c>/);
  assert.ok(data.length>700);
 });
+
+test("Visitante tardio precede trabalhadores e prioridade vale dentro de cada grupo",async()=>{
+ const {window,rows}=mockPortal(true);
+ const patients=rows.barquinha_attendance_patients,visits=rows.barquinha_attendance_visits;
+ for(const [id,nome,worker,priority] of [
+  ["w","Membro normal",true,false],["wp","Membro prioritário",true,true],
+  ["v","Visitante tardio",false,false],["vp","Visitante prioritário",false,true]
+ ]){
+  patients.push({id,nome,cadastro_modalidade:worker?"trabalhador":"presencial"});
+  visits.push({...visits[0],id,patient_id:id,status:"Aguardando",ficha_tipo:priority?"P":"N",ficha_numero:visits.length+1,ordem:visits.length+1});
+ }
+ window.AttendanceLive.page("/atendimentos/fila","");
+ for(let i=0;i<70;i++)await Promise.resolve();
+ const html=window.AttendanceLive.page("/atendimentos/fila","");
+ const positions=["vp","v","wp","w"].map(id=>html.indexOf('data-live-status="'+id+'"'));
+ assert.ok(positions.every((pos,i)=>pos>=0&&(!i||pos>positions[i-1])));
+ assert.equal(html.split("queue-house-worker").length-1,2);
+});

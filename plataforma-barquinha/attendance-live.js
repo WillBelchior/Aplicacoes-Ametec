@@ -278,20 +278,23 @@
       '<h3>Triagem</h3></div><span class="pill amber">'+triageVisits.length+' aguardando Guia</span></div>'+
       '<div class="queue-guide-body">'+(triageBody||'<div class="queue-empty">Nenhum paciente na Triagem.</div>')+
       '</div><div class="queue-guide-total">Em Triagem: <strong>'+triageVisits.length+'</strong></div></section>':"";
+    const housePatients=new Set(state.patients.filter(p=>p.cadastro_modalidade==="trabalhador").map(p=>p.id));
+    const isHouse=v=>v.modalidade==="trabalhador"||housePatients.has(v.patient_id);
+    const stage=v=>CLOSED.has(v.status)?2:v.status==="Aguardando"?1:0;
     const columns=triageColumn+selected.map(g=>{
-      const visits=matches.filter(v=>v.guide_id===g.id).sort((a,b)=>{
-        const priority=v=>v.ficha_tipo==="P"?0:1;
-        return priority(a)-priority(b)||(a.ficha_numero||a.ordem)-(b.ficha_numero||b.ordem);
-      });
+      const visits=matches.filter(v=>v.guide_id===g.id).sort((a,b)=>
+        stage(a)-stage(b)||Number(isHouse(a))-Number(isHouse(b))||
+        Number(b.ficha_tipo==="P")-Number(a.ficha_tipo==="P")||
+        (a.ficha_numero||a.ordem)-(b.ficha_numero||b.ordem)||a.ordem-b.ordem);
       const body=visits.map(v=>{
         const p=person(v.patient_id);if(!p)return "";
         const priority=v.ficha_tipo==="P";
-        return '<div class="queue-card'+(priority?' queue-card-priority':'')+(CLOSED.has(v.status)?' queue-card-finished':'')+'">'+
+        return '<div class="queue-card'+(isHouse(v)?' queue-house-worker':'')+(priority?' queue-card-priority':'')+(CLOSED.has(v.status)?' queue-card-finished':'')+'">'+
           '<div class="patient-photo-row">'+patientThumbnail(p)+'<button type="button" class="queue-card-open" data-go="/atendimentos/paciente/'+esc(p.id)+'/'+esc(v.id)+
           '" aria-label="Abrir ficha de '+esc(p.nome)+'"><span class="queue-row"><span class="guide-rail" style="background:'+esc(g.cor)+
           '"></span><span class="queue-inner"><strong class="ticket'+(priority?' priority-ticket':'')+'">'+officialTicket(v)+
           '</strong><span class="queue-details"><strong>'+esc(p.nome)+'</strong><small>'+
-          esc(v.prioridade)+' · '+esc(MODES.find(m=>m[0]===v.modalidade)?.[1]||v.modalidade)+
+          esc(v.prioridade)+' · '+(isHouse(v)?'Trabalhador da Casa':esc(MODES.find(m=>m[0]===v.modalidade)?.[1]||v.modalidade))+
           '</small></span><span class="chevron" aria-hidden="true">›</span></span></span></button></div>'+
           '<div class="queue-status-line"><span class="queue-priority-flag'+(priority?' is-priority':'')+'">'+
           (priority?'PRIORITÁRIO':'NORMAL')+'</span>'+
