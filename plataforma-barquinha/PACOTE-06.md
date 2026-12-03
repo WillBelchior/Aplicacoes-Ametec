@@ -21,3 +21,7 @@ Quem é prioritário? Pessoas com 60 anos completos ou mais (homens e mulheres),
 Conferir na implementação a localização, a leitura em celular e desktop e a abertura dos critérios por toque e teclado. A faixa é informativa. Manter a numeração das fichas e a lógica atual de chamada.
 
 Referências: [Lei 10.048/2000](https://www.planalto.gov.br/ccivil_03/leis/l10048.htm), [Estatuto da Pessoa Idosa](https://www.planalto.gov.br/ccivil_03/leis/2003/l10.741compilado.htm) e [SAMU 192](https://www.gov.br/saude/pt-br/campanhas-da-saude/2025/samu-192).
+
+## Nomenclatura da aba Guias
+
+Usar “Demais Trabalhadores” no título da seção e “Trabalhador” nos campos, botões e mensagens antes identificados como “Subguia”. Preservar os cadastros e vínculos existentes.
