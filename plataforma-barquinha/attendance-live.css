@@ -692,3 +692,24 @@ dialog.attendance-arrival-confirm{margin:auto;width:min(26rem,90vw);max-height:9
 .attendance-arrival-confirm .patient-thumb{width:5rem;height:5rem}
 
 #main-content .queue-card.queue-house-worker{border-inline-start:5px solid #b5831d}
+
+.patient-guide-columns .patient-photo-row:has(> [data-worker-active]) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .4rem .65rem;
+  padding-block: .65rem;
+}
+.patient-guide-columns .patient-photo-row:has(> [data-worker-active]) + .patient-photo-row {
+  border-top: 1px solid #dce6f0;
+}
+.patient-guide-columns .patient-photo-row:has(> [data-worker-active]) > .attendance-patient-row {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.patient-guide-columns .patient-photo-row > [data-worker-active] {
+  grid-column: 2;
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
