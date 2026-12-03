@@ -690,3 +690,5 @@ button.patient-thumb{cursor:zoom-in}
 dialog.attendance-arrival-confirm{margin:auto;width:min(26rem,90vw);max-height:90dvh;overflow:auto;color:inherit;background:white}
 .attendance-arrival-confirm::backdrop{background:rgba(17,39,67,.48)}
 .attendance-arrival-confirm .patient-thumb{width:5rem;height:5rem}
+
+#main-content .queue-card.queue-house-worker{border-inline-start:5px solid #b5831d}
