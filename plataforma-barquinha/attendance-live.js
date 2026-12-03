@@ -273,10 +273,11 @@
       '</div><div class="queue-guide-total">Em Triagem: <strong>'+triageVisits.length+'</strong></div></section>':"";
     const housePatients=new Set(state.patients.filter(p=>p.cadastro_modalidade==="trabalhador").map(p=>p.id));
     const isHouse=v=>v.modalidade==="trabalhador"||housePatients.has(v.patient_id);
+    const callGroup=v=>isHouse(v)?2:v.modalidade==="distancia"?1:0;
     const stage=v=>CLOSED.has(v.status)?2:v.status==="Aguardando"?1:0;
     const columns=triageColumn+selected.map(g=>{
       const visits=matches.filter(v=>v.guide_id===g.id).sort((a,b)=>
-        stage(a)-stage(b)||Number(isHouse(a))-Number(isHouse(b))||
+        stage(a)-stage(b)||callGroup(a)-callGroup(b)||
         Number(b.ficha_tipo==="P")-Number(a.ficha_tipo==="P")||
         (a.ficha_numero||a.ordem)-(b.ficha_numero||b.ordem)||a.ordem-b.ordem);
       const body=visits.map(v=>{
