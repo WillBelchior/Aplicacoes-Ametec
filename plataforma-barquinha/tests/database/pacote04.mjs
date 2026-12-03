@@ -13,7 +13,7 @@ create table public.barquinha_members(user_id uuid primary key,display_name text
 grant usage on schema auth to authenticated; grant select on public.barquinha_members to authenticated;
 create table storage.buckets(id text primary key,name text,public boolean,file_size_limit int,allowed_mime_types text[]);
 create table storage.objects(bucket_id text,name text);`);
-for(const f of ['schema-atendimentos.sql',...['20261119_fichas','20261119_autorizacao','20261119_historico','20261119_triagem','20261122','20261129_pacote03','20261129_pacote04','20261129_pacote05','20261203_pacote06'].map(prefix=>'migrations/'+fs.readdirSync('migrations').find(x=>x.startsWith(prefix)))]){await sql(fs.readFileSync(f,'utf8'));console.log('OK',f);}
+for(const f of ['schema-atendimentos.sql',...['20261119_fichas','20261119_autorizacao','20261119_historico','20261119_triagem','20261122','20261129_pacote03','20261129_pacote04','20261129_pacote05','20261203_pacote06','20261203_pacote07'].map(prefix=>'migrations/'+fs.readdirSync('migrations').find(x=>x.startsWith(prefix)))]){await sql(fs.readFileSync(f,'utf8'));console.log('OK',f);}
 const rec='00000000-0000-4000-8000-000000000001',dev='00000000-0000-4000-8000-000000000002';
 for(const [id,role] of [[rec,'recepcao'],[dev,'desenvolvedor']]){
  await sql(`insert into auth.users values('${id}'); insert into barquinha_members values('${id}','Fixture','active'); insert into barquinha_attendance_access(user_id,access_role) values('${id}','${role}')`);

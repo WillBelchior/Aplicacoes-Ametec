@@ -84,8 +84,8 @@ test("Guia tem vínculo único com Chefe de Congá do cadastro central",async()=
  const page=window.AttendanceLive.page("/atendimentos/guias","");
  assert.equal((page.match(/name="chefe_conga_staff_id"/g)||[]).length,1);
  assert.match(page,/Chefe de Congá: Chefe Teste/);
- assert.match(page,/<option value="s1">Chefe Teste<\/option>/);
- assert.match(page,/<option value="s2">Outro Trabalhador<\/option>/);
+ assert.match(page,/data-chief-search/);
+ assert.match(page,/name="funcao_vinculo"/);
  assert.match(page,/data-live-guide-edit="g1"/);
  assert.doesNotMatch(page,/Vincular trabalhador|live-worker-form|data-live-worker-edit|data-live-worker-guide/);
  assert.doesNotMatch(page,/\d+ atendimento\(s\) ·/);
@@ -93,7 +93,7 @@ test("Guia tem vínculo único com Chefe de Congá do cadastro central",async()=
  const handled=window.AttendanceLive.handleClick({target:{closest(selector){return selector==="[data-live-guide-edit]"?{dataset:{liveGuideEdit:"g1"}}:null}},preventDefault(){}});
  assert.equal(handled,true);
  const editing=window.AttendanceLive.page("/atendimentos/guias","");
- assert.match(editing,/<option value="s1" selected>Chefe Teste<\/option>/);
+ assert.match(editing,/name="chefe_conga_staff_id" value="s1"/);
  assert.match(editing,/Salvar alterações/);
 });
 test("Pesquisa inteligente não mostra CPF nas sugestões e guarda ID separado",async()=>{
@@ -102,7 +102,7 @@ test("Pesquisa inteligente não mostra CPF nas sugestões e guarda ID separado",
  assert.match(arrival,/id="live-arrival-selected-id"/);
  assert.match(arrival,/id="live-arrival-suggestions"/);
  assert.match(arrival,/Digite nome ou CPF/);
- assert.match(js,/searchArrivalPatients=query=>/);
+ assert.match(js,/searchArrivalPatients/);
  assert.match(js,/data-live-patient-pick/);
  assert.match(js,/cpf\.startsWith\(digits\)/);
  assert.match(js,/esc\(p\.nome\)/);

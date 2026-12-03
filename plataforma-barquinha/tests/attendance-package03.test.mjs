@@ -134,8 +134,8 @@ test("Equipes do Dia apresenta sete papéis, Guia distinto de Aparelho e trabalh
  assert.match(result,/id="live-team-date"/);
  assert.match(result,/Guia Esperança/);
  assert.match(result,/Chefe de Congá vinculado ao Guia: Trabalhador Chefe/);
- assert.match(result,/Banco de trabalhadores da casa/);
- assert.match(result,/live-staff-form/);
+ assert.doesNotMatch(result,/Banco de trabalhadores da casa/);
+ assert.doesNotMatch(result,/live-staff-form/);
 });
 test("Guias selecionam Chefe de Congá a partir de pessoas cadastradas",async()=>{
  const {win}=await load();
@@ -143,13 +143,19 @@ test("Guias selecionam Chefe de Congá a partir de pessoas cadastradas",async()=
  assert.match(guides,/name="chefe_conga_staff_id"/);
  assert.match(guides,/Trabalhador Chefe/);
  assert.match(guides,/Chefe de Congá: Trabalhador Chefe/);
- assert.match(guides,/Aparelho, Assistente, Doutrinador e Recepção é independente/);
+ assert.match(guides,/Função junto ao Guia/);
 });
 test("Total de pacientes cadastrados aparece antes da coluna e não varia com pesquisa",async()=>{
  const {win}=await load();
  const html=win.AttendanceLive.page("/atendimentos/pacientes","");
  assert.match(html,/attendance-patients-summary/);
- assert.match(html,/<strong>2<\/strong><span>pacientes cadastrados<\/span>/);
+ assert.match(html,/<strong>1<\/strong><span>pacientes cadastrados<\/span>/);
+ assert.match(html,/>Carlos</);assert.doesNotMatch(html,/>Ana</);
+ win.AttendanceLive.handleClick({target:{closest:q=>q==="[data-patient-tab]"?{dataset:{patientTab:"trabalhadores"}}:null}});
+ const workers=win.AttendanceLive.page("/atendimentos/pacientes","");
+ assert.match(workers,/>Ana</);assert.doesNotMatch(workers,/>Carlos</);
+ assert.match(workers,/novo-trabalhador/);
+ assert.match(win.AttendanceLive.page("/atendimentos/novo-trabalhador",""),/value="trabalhador" selected/);
  assert.ok(html.indexOf("attendance-patients-summary")<html.indexOf('class="patient-guide-columns"'));
 });
 test("Recepção não enxerga exclusão manual de Desenvolvedor nem reabertura",async()=>{
@@ -252,4 +258,28 @@ test("Rodízio exibe atribuições históricas, horários, autor e filtros",asyn
  for(const key of ["guide","staff","role","from","to"])assert.ok(page.includes('data-rotation-filter="'+key+'"'));
  win.AttendanceLive.handleChange({target:{dataset:{rotationFilter:"role"},value:"aparelho"}});
  assert.doesNotMatch(win.AttendanceLive.page("/atendimentos/historico",""),/Nome histórico/);
+});
+
+test("Agendar usa o formulário de chegada mesmo com expediente fechado e recupera os dados na presença",async()=>{
+ const {win,rows}=portal("recepcao",true);
+ rows.barquinha_attendance_calendar=[{service_date:today}];
+ rows.barquinha_attendance_bookings=[{id:"b1",service_date:today,patient_id:"p2",guide_id:"g1",modalidade:"distancia",prioridade:"Acompanhante"}];
+ win.AttendanceLive.page("/atendimentos/historico","");
+ for(let i=0;i<65;i++)await Promise.resolve();
+ const form=win.AttendanceLive.page("/atendimentos/historico/agendar/"+today,"");
+ assert.match(form,/Revisar agendamento/);assert.match(form,/Digite nome ou CPF/);
+ assert.doesNotMatch(form,/disabled>Revisar agendamento/);
+ const arrival=win.AttendanceLive.page("/atendimentos/nova-chegada/b1","");
+ assert.match(arrival,/data-booking="b1"/);
+ for(const option of ["g1","distancia","Acompanhante"])assert.ok(arrival.includes('value="'+option+'" selected'));
+ assert.match(arrival,/value="Carlos"/);
+});
+test("Pesquisa de trabalhador por CPF oferece somente o nome e exige nova seleção ao digitar",async()=>{
+ const {win,rows}=await load();
+ rows.barquinha_attendance_patients[0].cpf="12345678900";
+ const results={innerHTML:""},hidden={value:"antigo"};
+ const target={value:"12345",hasAttribute:n=>n==="data-chief-search",form:{elements:{chefe_conga_staff_id:hidden},querySelector:()=>results}};
+ assert.equal(win.AttendanceLive.handleInput({target}),true);
+ assert.equal(hidden.value,"");assert.match(results.innerHTML,/data-pick-house="s1"/);
+ assert.doesNotMatch(results.innerHTML,/12345|Carlos/);
 });
