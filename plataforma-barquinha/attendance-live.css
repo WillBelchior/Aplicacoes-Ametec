@@ -691,7 +691,21 @@ dialog.attendance-arrival-confirm{margin:auto;width:min(26rem,90vw);max-height:9
 .attendance-arrival-confirm::backdrop{background:rgba(17,39,67,.48)}
 .attendance-arrival-confirm .patient-thumb{width:5rem;height:5rem}
 
-#main-content .queue-card.queue-house-worker{border-inline-start:5px solid #b5831d}
+#main-content .queue-guide-body .queue-card.queue-house-worker {
+  position: relative;
+  border-inline-start: 0;
+  padding-inline-start: 7px;
+  background-color: #fffaf0;
+}
+#main-content .queue-house-worker::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 7px;
+  background: linear-gradient(90deg, #9c711b, #d4af37 45%, #f2d575 75%, #cca334);
+  pointer-events: none;
+}
 
 .patient-guide-columns .house-worker-row {
   display: grid;
