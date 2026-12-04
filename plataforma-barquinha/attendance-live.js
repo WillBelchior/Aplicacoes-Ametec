@@ -205,7 +205,10 @@
       document.querySelector?.(".attendance-arrival-confirm")?.close();photoDialog?.close();photoObserver?.disconnect();
       if(state.currentRoute?.includes("paciente")){stopWebcam();state.webcamBlob=null;}
       if(route!=="/atendimentos/historico")state.rotation=false;
-      if(route.startsWith("/atendimentos/nova-chegada")||route.startsWith("/atendimentos/historico/agendar/")){state.arrivalSearch="";state.arrivalSelectedId="";}
+      if(route.startsWith("/atendimentos/nova-chegada")||route.startsWith("/atendimentos/historico/agendar/")){
+        state.arrivalSearch="";state.arrivalSelectedId="";
+        if(route.startsWith("/atendimentos/historico/agendar/"))state.arrivalSelectedId=route.split("/")[5]||"";
+      }
       state.currentRoute=route;
     }
     if(!state.loaded&&!state.loading)queueMicrotask(load);
@@ -214,6 +217,7 @@
     if(!state.access)return nav(tabs)+alertBox("Este usuário não possui autorização para acessar os dados de Atendimentos. Solicite liberação à administração.");
     let inner;
     if(route==="/atendimentos/novo-paciente"||route==="/atendimentos/novo-trabalhador")inner=patientForm();
+    else if(/^\/atendimentos\/novo-paciente\/\d{4}-\d{2}-\d{2}$/.test(route))inner=patientForm(null,route.split("/")[3]);
     else if(route.startsWith("/atendimentos/editar-paciente/"))inner=patientForm(person(route.split("/")[3]));
     else if(route.startsWith("/atendimentos/historico/agendar/"))inner=arrivalForm(route.split("/")[4]);
     else if(route.startsWith("/atendimentos/nova-chegada/")){
@@ -355,14 +359,14 @@
       '<div class="queue-board'+(visibleCount===1?" single":"")+(visibleCount>=7?" is-scroll":"")+
       '" data-guide-count="'+visibleCount+'" style="--guide-count:'+Math.max(visibleCount,1)+'">'+columns+'</div></div>';
   }
-  function patientForm(patient=null){
+  function patientForm(patient=null,bookingDay=""){
     if(!canWrite())return alertBox("Sua função não permite cadastrar ou editar pacientes.");
     const p=patient||{cadastro_modalidade:state.currentRoute==="/atendimentos/novo-trabalhador"?"trabalhador":"presencial"},edit=!!patient;
     const optionValue=(name,value)=>' value="'+esc(value||"")+'"';
-    return '<button class="breadcrumb" type="button" data-go="'+(edit?'/atendimentos/paciente/'+esc(p.id):'/atendimentos/pacientes')+
+    return '<button class="breadcrumb" type="button" data-go="'+(bookingDay?'/atendimentos/historico/agendar/'+esc(bookingDay):(edit?'/atendimentos/paciente/'+esc(p.id):'/atendimentos/pacientes'))+
       '">← Voltar</button>'+
       title(edit?"Editar paciente":"Cadastrar paciente","Guia sugerido nas próximas chegadas. Cadastro à distância permite nome e endereço sem exigir CPF ou nascimento.")+
-      '<form id="live-patient-form" data-edit-id="'+esc(p.id||"")+'" class="panel attendance-form">'+
+      '<form id="live-patient-form" data-booking-day="'+esc(bookingDay)+'" data-edit-id="'+esc(p.id||"")+'" class="panel attendance-form">'+
       '<div class="patient-fields">'+
       '<label>Modalidade de cadastro *<select name="cadastro_modalidade" id="live-patient-mode">'+
       MODES.map(m=>'<option value="'+m[0]+'"'+((p.cadastro_modalidade||"presencial")===m[0]?' selected':'')+'>'+m[1]+'</option>').join("")+'</select></label>'+
@@ -374,8 +378,8 @@
       '</output></label>'+
       (edit?'<div class="attendance-patient-last-date"><span>Último atendimento registrado</span>'+
         '<strong>'+fmtDay(lastAttendanceDate(p.id))+'</strong></div>':"")+
-      '<label>Telefone<input name="telefone" type="tel" maxlength="40"'+optionValue("telefone",p.telefone)+'></label>'+
-      '<label>CPF<input name="cpf" type="text" maxlength="14" inputmode="numeric" autocomplete="off"'+optionValue("cpf",p.cpf)+'></label>'+
+      '<label>Telefone<input name="telefone" type="tel" data-contact-mask="telefone" placeholder="(85) 98765-4321" maxlength="44"'+optionValue("telefone",formatPhone(p.telefone))+'></label>'+
+      '<label>CPF<input name="cpf" data-contact-mask="cpf" placeholder="123.456.789-00" type="text" maxlength="14" inputmode="numeric" autocomplete="off"'+optionValue("cpf",formatCpf(p.cpf))+'></label>'+
       '<label>Prioridade cadastrada<select name="prioridade_cadastro"><option value="">Automática (idade e histórico)</option>'+priorityOptions(p.prioridade_cadastro||"")+'</select></label>'+customPriority(p.prioridade_cadastro)+
       '<label>Guia principal <select name="guide_id">'+selectGuide(p.guide_id||"","Selecione o Guia")+'</select></label>'+
       '<label class="patient-address-field">Endereço do paciente'+
@@ -392,7 +396,7 @@
       '<video id="live-webcam" autoplay muted playsinline hidden aria-label="Visualização da webcam"></video>'+
       '<div id="live-camera-preview" aria-live="polite"></div></div></div>'+
       '<div class="attendance-form-error" role="alert" hidden></div><div class="patient-form-actions">'+
-      '<button type="button" class="button ghost" data-go="'+(edit?'/atendimentos/paciente/'+esc(p.id):'/atendimentos/pacientes')+'">Cancelar</button>'+
+      '<button type="button" class="button ghost" data-go="'+(bookingDay?'/atendimentos/historico/agendar/'+esc(bookingDay):(edit?'/atendimentos/paciente/'+esc(p.id):'/atendimentos/pacientes'))+'">Cancelar</button>'+
       '<button type="submit" class="button">'+(edit?"Salvar alterações":"Salvar paciente")+'</button></div></form>';
   }
   const searchArrivalPatients=(query,people=state.patients)=>{
@@ -414,7 +418,7 @@
     'data-live-patient-pick="'+esc(p.id)+'">'+esc(p.nome)+'</button>';
   function arrivalForm(day="",booking=null){
     if(day&&(day<currentDay()||!state.calendar.some(d=>d.service_date===day)))return alertBox("Selecione uma data programada.");
-    const pre=booking?person(booking.patient_id):null;
+    const pre=booking?person(booking.patient_id):day?person(state.arrivalSelectedId):null;
     if(pre){state.arrivalSelectedId=pre.id;state.arrivalSearch=pre.nome;}
     const chosenGuide=booking?.guide_id??(pre?suggestedGuide(pre,lastVisitsByPatient().get(pre.id)):"");
     const chosenPriority=booking?.prioridade||(pre?patientPriority(pre,lastVisitsByPatient().get(pre.id)):"Normal");
@@ -427,6 +431,7 @@
     const locked=!day&&(!isShiftStarted()||isClosed());
     return '<button class="breadcrumb" type="button" data-go="'+back+'">← Voltar</button>'+
       title(day?"Agendar paciente · "+fmtDay(day):"Registrar chegada","Pesquise pelo nome ou CPF. As sugestões mostram somente o nome; o Guia e a prioridade são sugeridos ao selecionar.")+
+      (day?'<button type="button" class="button secondary" data-go="/atendimentos/novo-paciente/'+esc(day)+'">Cadastrar novo paciente</button>':'')+
       (!day&&!isShiftStarted()?alertBox("Inicie os atendimentos na Fila Geral antes de registrar chegadas."):'')+
       (!day&&isClosed()?alertBox("O expediente de hoje foi encerrado. Novas chegadas estão bloqueadas."):'')+
       (!state.patients.length?alertBox("Cadastre ao menos um paciente antes de registrar uma chegada."):"")+
@@ -434,7 +439,7 @@
       '<label class="attendance-arrival-search-label">Paciente *'+
       '<input type="search" name="patient_name" id="live-arrival-patient-search"'+
       ' value="'+esc(state.arrivalSelectedId?person(state.arrivalSelectedId)?.nome||"":state.arrivalSearch)+'"'+
-      ' '+(pre?'readonly ':'')+'placeholder="Digite nome ou CPF…" autocomplete="off" aria-autocomplete="list"'+
+      ' '+(booking?'readonly ':'')+'placeholder="Digite nome ou CPF…" autocomplete="off" aria-autocomplete="list"'+
       ' aria-controls="live-arrival-suggestions" aria-expanded="'+(options.length?"true":"false")+'">'+
       '<input type="hidden" name="patient_id" id="live-arrival-selected-id" value="'+esc(state.arrivalSelectedId)+'">'+
       '<div class="attendance-arrival-suggestions" id="live-arrival-suggestions" role="listbox"'+
@@ -627,7 +632,7 @@
       '<div><dt>Nascimento</dt><dd>'+fmtDay(p.nascimento)+'</dd></div>'+
       '<div><dt>Idade</dt><dd>'+(ageYears(p.nascimento)===null?"Não informada":ageYears(p.nascimento)+" anos")+'</dd></div>'+
       '<div><dt>Último atendimento</dt><dd>'+fmtDay(lastAttendanceDate(p.id))+'</dd></div>'+
-      '<div><dt>Telefone</dt><dd>'+esc(p.telefone||"Não informado")+'</dd></div>'+
+      '<div><dt>Telefone</dt><dd>'+esc(formatPhone(p.telefone)||"Não informado")+'</dd></div>'+
       '<div><dt>CPF</dt><dd>'+esc(maskCpf(p.cpf))+'</dd></div>'+
       '<div><dt>Guia associado</dt><dd>'+esc(guide(p.guide_id)?.nome||"Não definido")+'</dd></div>'+
       '<div><dt>Endereço</dt><dd>'+esc(p.endereco||"Não informado")+'</dd></div>'+
@@ -1097,6 +1102,17 @@
     img.onerror=()=>{status.textContent="Foto indisponível no momento.";state.photoUrls.delete(p.foto_path);};
     img.src=url;
   }
+  function formatCpf(value){
+    const d=cpfDigits(value);
+    return d.slice(0,3)+(d.length>3?"."+d.slice(3,6):"")+(d.length>6?"."+d.slice(6,9):"")+(d.length>9?"-"+d.slice(9):"");
+  }
+  function formatPhone(value){
+    let d=cpfDigits(value),prefix="";
+    if(/^55\d{10,11}$/.test(d)){prefix="+55 ";d=d.slice(2);}
+    if(d.length>11)return d;
+    if(d.length>=10){prefix+="("+d.slice(0,2)+") ";d=d.slice(2);}
+    return prefix+(d.length>=8?d.slice(0,-4)+"-"+d.slice(-4):d);
+  }
   function cpfDigits(v){return String(v||"").replace(/\D/g,"");}
   function validCpf(v){
     const cpf=cpfDigits(v);if(cpf.length!==11||/^(\d)\1{10}$/.test(cpf))return false;
@@ -1175,7 +1191,7 @@
       mode=String(data.get("cadastro_modalidade")||"presencial"),
       nome=String(data.get("nome")||"").trim().replace(/\s+/g," "),
       nascimento=String(data.get("nascimento")||""),
-      telefone=String(data.get("telefone")||"").trim(),
+      telefone=cpfDigits(data.get("telefone")),
       cpf=cpfDigits(data.get("cpf")),
       endereco=String(data.get("endereco")||"").trim(),
       guide_id=String(data.get("guide_id")||"")||null;
@@ -1217,7 +1233,7 @@
       stopWebcam();state.webcamBlob=null;state.profileTab="dados";
       state.patientTab=saved.cadastro_modalidade==="trabalhador"?"trabalhadores":"visitantes";
       if(saved.cadastro_modalidade==="trabalhador")await load();
-      navigateCallback("/atendimentos/paciente/"+saved.id);
+      navigateCallback(form.dataset.bookingDay?"/atendimentos/historico/agendar/"+form.dataset.bookingDay+"/"+saved.id:"/atendimentos/paciente/"+saved.id);
     }catch(e){
       fail(form,e.code==="23505"?"Já existe um paciente com este CPF. Confira a ficha antes de cadastrar.":
         "Não foi possível salvar o cadastro: "+(e.message||e));
@@ -1732,6 +1748,17 @@
   }
   function handleInput(event){
     const t=event.target;
+    if(t?.dataset?.contactMask){
+      const before=t.value,index=t.selectionStart??before.length,count=cpfDigits(before.slice(0,index)).length;
+      const after=t.dataset.contactMask==="cpf"?formatCpf(before):formatPhone(before);
+      if(after!==before){
+        t.value=after;
+        let pos=0,seen=0;
+        while(pos<after.length&&seen<count){if(/[0-9]/.test(after[pos]))seen++;pos++;}
+        t.setSelectionRange(pos,pos);
+      }
+      return true;
+    }
     if(t?.hasAttribute?.("data-chief-search")){
       t.form.elements.chefe_conga_staff_id.value="";
       const people=houseStaff().filter(w=>w.ativo).map(w=>({...w,cpf:person(w.patient_id)?.cpf}));

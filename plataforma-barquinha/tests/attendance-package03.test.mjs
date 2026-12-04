@@ -283,3 +283,27 @@ test("Pesquisa de trabalhador por CPF oferece somente o nome e exige nova seleç
  assert.equal(hidden.value,"");assert.match(results.innerHTML,/data-pick-house="s1"/);
  assert.doesNotMatch(results.innerHTML,/12345|Carlos/);
 });
+
+test("Cadastro aberto no agendamento retorna à data com o paciente selecionado e editável",async()=>{
+ const {win,rows}=portal("recepcao",true);
+ rows.barquinha_attendance_calendar=[{service_date:today}];
+ const page=route=>win.AttendanceLive.page(route,"");
+ const agenda="/atendimentos/historico/agendar/"+today,cadastro="/atendimentos/novo-paciente/"+today;
+ page(agenda);for(let i=0;i<65;i++)await Promise.resolve();
+ assert.ok(page(agenda).includes('data-go="'+cadastro+'"'));
+ assert.ok(page(cadastro).includes('data-booking-day="'+today+'"'));
+ const returned=page(agenda+"/p2");
+ assert.match(returned,/value="Carlos"/);
+ assert.match(returned,/name="patient_id"[^>]*value="p2"/);
+ assert.doesNotMatch(returned,/readonly/);
+});
+test("Máscaras preservam os dígitos de telefone e CPF",async()=>{
+ const {win}=await load();
+ for(const [contactMask,value,expected] of [
+  ["telefone","987654321","98765-4321"],["telefone","85987654321","(85) 98765-4321"],
+  ["telefone","5585987654321","+55 (85) 98765-4321"],["cpf","12345678900","123.456.789-00"]
+ ]){
+  const target={dataset:{contactMask},value,setSelectionRange(){}};
+  win.AttendanceLive.handleInput({target});assert.equal(target.value,expected);
+ }
+});
